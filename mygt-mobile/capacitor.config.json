@@ -1,0 +1,26 @@
+{
+  "appId": "com.kimfay.mygt",
+  "appName": "MyGTApp",
+  "webDir": "www",
+  "backgroundColor": "#0058B8",
+  "server": {
+    "allowNavigation": [
+      "192.168.10.75",
+      "192.168.10.75:3001",
+      "192.168.*.*",
+      "10.*.*.*",
+      "*.kimfay.com",
+      "localhost",
+      "127.0.0.1"
+    ],
+    "cleartext": true,
+    "androidScheme": "http"
+  },
+  "android": {
+    "allowMixedContent": true
+  },
+  "ios": {
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": false
+  }
+}

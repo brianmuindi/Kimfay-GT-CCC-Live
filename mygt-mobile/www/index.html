@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0058B8">
+<title>MyGTApp</title>
+<script src="config.js"></script>
+<style>
+  :root { --blue: #0058B8; --ink: #0F1B2D; --muted: #5B6B82; --line: #E3E9F2; --act: #B42318; --act-bg: #FDECEA; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--blue); font-family: -apple-system, "Segoe UI", Roboto, system-ui, sans-serif; color: var(--ink); }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); }
+  .brand { display: flex; flex-direction: column; align-items: center; gap: 14px; color: #fff; text-align: center; }
+  .logo { background: #fff; border-radius: 18px; padding: 10px 16px; }
+  .logo img { display: block; height: 54px; width: auto; }
+  h1 { margin: 0; font-size: 22px; font-weight: 700; }
+  .sub { font-size: 13px; color: #CFE1F7; }
+  .spin { margin-top: 26px; width: 28px; height: 28px; border-radius: 50%; border: 3px solid rgba(255,255,255,.3); border-top-color: #fff; animation: r 0.9s linear infinite; }
+  @keyframes r { to { transform: rotate(360deg); } }
+  .card { display: none; margin-top: 26px; width: 100%; max-width: 360px; background: #fff; border-radius: 16px; padding: 18px; }
+  .card h2 { margin: 0 0 6px; font-size: 17px; }
+  .card p { margin: 0 0 14px; font-size: 14px; line-height: 1.45; color: var(--muted); }
+  button { width: 100%; height: 46px; border: 0; border-radius: 10px; background: var(--blue); color: #fff; font: 600 15px inherit; font-family: inherit; }
+  .link { background: none; color: var(--blue); height: auto; margin-top: 12px; font-size: 14px; }
+  .change { display: none; margin-top: 12px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  input { width: 100%; height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; font-size: 15px; margin-bottom: 10px; }
+  .err { display: none; font-size: 13px; color: var(--act); background: var(--act-bg); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+  .addr { font-size: 12px; color: var(--muted); margin-top: 10px; word-break: break-all; }
+</style>
+</head>
+<body>
+  <div class="brand">
+    <div class="logo"><img src="kimfay-logo.png" alt="Kim-Fay"></div>
+    <h1>MyGTApp</h1>
+    <div class="sub">KIMFAY GT CCC</div>
+  </div>
+  <div class="spin" id="spin" role="status" aria-label="Connecting"></div>
+
+  <div class="card" id="card" role="alert">
+    <h2>Can't reach MyGTApp</h2>
+    <p id="why">Check that you're connected to the internet. While MyGTApp runs on the office laptop, you need to be on the office Wi-Fi.</p>
+    <button type="button" id="retry">Try again</button>
+    <button type="button" class="link" id="toggle">Change server address</button>
+    <div class="change" id="change">
+      <label for="url">Server address</label>
+      <input id="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://gt.kimfay.com">
+      <div class="err" id="err"></div>
+      <button type="button" id="save">Save and connect</button>
+    </div>
+    <div class="addr" id="addr"></div>
+  </div>
+
+<script>
+  // Opens MyGTApp (/my) from the CCC server. The address is set at build time (config.js) and can be changed here,
+  // e.g. when the CCC moves from the office laptop to a server with a domain. Only hosts listed in the app's
+  // allowNavigation open inside the app; others would open in the browser.
+  var KEY = "mygt:server";
+  var saved = null;
+  try { saved = localStorage.getItem(KEY); } catch (e) {}
+  var server = (saved || window.MYGT_SERVER || "").replace(/\/+$/, "");
+  var $ = function (id) { return document.getElementById(id); };
+
+  function show(fail) {
+    $("spin").style.display = fail ? "none" : "block";
+    $("card").style.display = fail ? "block" : "none";
+    $("addr").textContent = "Server: " + (server || "not set");
+  }
+  function reachable(url, ms) {
+    return new Promise(function (resolve) {
+      var done = false, t = setTimeout(function () { if (!done) { done = true; resolve(false); } }, ms);
+      fetch(url + "/mygt.webmanifest?ping=" + Date.now(), { cache: "no-store", mode: "no-cors" })
+        .then(function () { if (!done) { done = true; clearTimeout(t); resolve(true); } })
+        .catch(function () { if (!done) { done = true; clearTimeout(t); resolve(false); } });
+    });
+  }
+  function connect() {
+    show(false);
+    if (!server) { show(true); $("change").style.display = "block"; return; }
+    reachable(server, 8000).then(function (ok) {
+      if (ok) location.replace(server + "/my");
+      else show(true);
+    });
+  }
+  $("retry").onclick = connect;
+  $("toggle").onclick = function () {
+    var c = $("change"); c.style.display = c.style.display === "block" ? "none" : "block";
+    $("url").value = server;
+  };
+  $("save").onclick = function () {
+    var v = $("url").value.trim().replace(/\/+$/, "");
+    var ok = /^https?:\/\/[^\s/]+/i.test(v);
+    $("err").style.display = ok ? "none" : "block";
+    $("err").textContent = "Enter the full address, starting with http:// or https://";
+    if (!ok) return;
+    server = v;
+    try { localStorage.setItem(KEY, v); } catch (e) {}
+    connect();
+  };
+  connect();
+</script>
+</body>
+</html>

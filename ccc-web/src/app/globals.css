@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+/* Light: Kim-Fay brand (as in Kim-Fay Sight): #0058b8 blue sidebar, white logo strip, near-white ground.
+   Dark: the original control-room palette. Subregions use cobalt + plum + amber + green,
+   state uses semantic green / amber / red. */
+:root {
+  --bg: #f8fafc;
+  --panel: #ffffff;
+  --panel-2: #f3f6fa;
+  --ink: #0f1b2d;
+  --muted: #5b6676;
+  --line: #dfe6ee;
+  --accent: #0058b8;
+  --accent-soft: #eaf3ff;
+  --s1: #2f5bd3;
+  --s2: #9b3fb5;
+  --s3: #c27a00;
+  --s4: #1e8a66;
+  --good: #16794a;
+  --watch: #a86400;
+  --act: #c0352b;
+  --good-bg: #e2f4ea;
+  --watch-bg: #fcf0db;
+  --act-bg: #fde6e3;
+  --grid: #e7ebf0;
+  --pace: #8a96a6;
+  --side: #0058b8;
+  --side-ink: #ffffff;
+  --side-muted: #c4dcf7;
+  /* active nav item, and the logo strip above the sidebar */
+  --side-on: #ffffff;
+  --side-on-ink: #0058b8;
+  --strip: #ffffff;
+  --strip-ink: #0f1b2d;
+  --strip-muted: #5b6676;
+  --strip-line: #e4e9ef;
+  --logo-chip: transparent;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b111b; --panel: #111a28; --panel-2: #162133; --ink: #e6ecf5; --muted: #95a3b8; --line: #23324a;
+    --accent: #7ea2ff; --accent-soft: #1b2b4d; --s1: #7ea2ff; --s2: #d29ae6; --s3: #f0b44f; --s4: #5fcfa5;
+    --good: #57d08f; --watch: #f0b44f; --act: #ff8a7d; --good-bg: #12301f; --watch-bg: #3a2b10; --act-bg: #3f1b18;
+    --grid: #1c2a40; --pace: #7d8ba1; --side: #070c14; --side-ink: #c9d3e1; --side-muted: #6f7d93;
+    --side-on: rgb(255 255 255 / 0.1); --side-on-ink: #ffffff;
+    --strip: #070c14; --strip-ink: #ffffff; --strip-muted: #6f7d93; --strip-line: transparent; --logo-chip: #ffffff;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-good: var(--good);
+  --color-watch: var(--watch);
+  --color-act: var(--act);
+  --color-good-bg: var(--good-bg);
+  --color-watch-bg: var(--watch-bg);
+  --color-act-bg: var(--act-bg);
+  --color-grid: var(--grid);
+  --color-side: var(--side);
+  --color-side-ink: var(--side-ink);
+  --color-side-muted: var(--side-muted);
+  --color-side-on: var(--side-on);
+  --color-side-on-ink: var(--side-on-ink);
+  --color-strip: var(--strip);
+  --color-strip-ink: var(--strip-ink);
+  --color-strip-muted: var(--strip-muted);
+  --color-strip-line: var(--strip-line);
+  --font-sans: var(--font-plex), "Segoe UI", system-ui, sans-serif;
+  --font-num: var(--font-plex-condensed), "Arial Narrow", sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, Consolas, monospace;
+}
+
+html, body { background: var(--bg); color: var(--ink); }
+body { font-family: var(--font-sans); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.num { font-family: var(--font-num); letter-spacing: -0.01em; }
+.t-good { color: var(--good); }
+.t-watch { color: var(--watch); }
+.t-act { color: var(--act); }
+.recharts-text { fill: var(--muted); font-size: 11px; }
+.recharts-cartesian-grid line { stroke: var(--grid); }
+.recharts-tooltip-wrapper { outline: none; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .rise { animation: rise .35s ease-out both; }
+}

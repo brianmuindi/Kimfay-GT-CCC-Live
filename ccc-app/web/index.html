@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>GT CCC Control Room</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="app.css?v=4">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <div class="brand-name">GT CCC</div>
+        <div class="brand-sub" id="app-name">Commercial Control Centre</div>
+      </div>
+    </div>
+    <div class="pickers">
+      <label>Day <select id="pick-day"></select></label>
+      <label>Region <select id="pick-region"></select></label>
+      <label>Subregion <select id="pick-sub"></select></label>
+    </div>
+    <div class="live">
+      <div class="live-line"><span class="dot" id="live-dot"></span><span id="live-asof">No data yet</span></div>
+      <div class="live-line muted" id="live-next"></div>
+    </div>
+    <div class="top-actions">
+      <button type="button" class="btn ghost" id="btn-bell" title="Turn report reminders on or off">Reminders off</button>
+      <a class="btn" href="#data">Upload data</a>
+    </div>
+  </header>
+  <div id="banner" class="banner" hidden></div>
+  <div class="shell">
+    <nav class="side" aria-label="Sections">
+      <a href="#overview" data-view="overview">Overview</a>
+      <a href="#reps" data-view="reps">Rep tracker</a>
+      <a href="#focus" data-view="focus">Focus lines</a>
+      <a href="#issues" data-view="issues">Issues</a>
+      <a href="#data" data-view="data">Data uploads</a>
+      <a href="#settings" data-view="settings">Settings</a>
+    </nav>
+    <main id="view" class="view" tabindex="-1"></main>
+  </div>
+  <aside id="drawer" class="drawer" hidden aria-label="Rep detail"></aside>
+  <div id="tip" class="tip" hidden></div>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+  <script src="app.js?v=4"></script>
+</body>
+</html>

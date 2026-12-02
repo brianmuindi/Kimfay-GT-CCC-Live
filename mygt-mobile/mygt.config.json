@@ -1,0 +1,5 @@
+{
+  "_comment": "Where the app finds MyGTApp. Change serverUrl when the CCC moves to a server with a domain (e.g. https://gt.kimfay.com), then run `npm run sync` and rebuild. MYGT_SERVER_URL in the build environment overrides it. extraHosts are other addresses the app may open inside itself (set from the launcher's 'Change server address'): any office-network address, and kimfay.com.",
+  "serverUrl": "http://192.168.10.75:3001",
+  "extraHosts": ["192.168.*.*", "10.*.*.*", "*.kimfay.com", "localhost", "127.0.0.1"]
+}

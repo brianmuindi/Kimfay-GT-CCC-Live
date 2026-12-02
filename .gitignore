@@ -1,0 +1,44 @@
+# --- secrets: passwords live only in these files on the laptop ---
+.env
+.env.*
+!.env.example
+**/bootstrap/cache/*.php
+*.key
+*.pem
+*.pfx
+*.keystore
+*.jks
+TEST-ACCOUNTS*.md
+
+# --- company data: SFA exports, databases, reports ---
+/data/
+/reports/
+*.sqlite
+*.sqlite-*
+*.db
+*.xlsx
+*.xls
+*.csv
+!**/fixtures/*.csv
+
+# --- dependencies and build output ---
+node_modules/
+/ccc-api/vendor/
+.next/
+dist/
+build/
+.expo/
+**/android/app/build/
+**/android/.gradle/
+**/android/local.properties
+**/ios/App/Pods/
+**/ios/App/build/
+/ccc-api/storage/logs/
+/ccc-api/storage/framework/
+__pycache__/
+*.log
+.DS_Store
+Thumbs.db
+
+# --- local tools ---
+/.claude/settings.local.json

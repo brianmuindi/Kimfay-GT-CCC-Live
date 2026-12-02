@@ -1,0 +1,75 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ccc-api",
+      "runtimeExecutable": "php",
+      "runtimeArgs": [
+        "-d",
+        "zend_extension=opcache",
+        "-d",
+        "opcache.enable=1",
+        "-d",
+        "opcache.enable_cli=1",
+        "-d",
+        "opcache.memory_consumption=128",
+        "-d",
+        "opcache.max_accelerated_files=20000",
+        "-d",
+        "opcache.validate_timestamps=1",
+        "-d",
+        "opcache.revalidate_freq=1",
+        "-S",
+        "127.0.0.1:8001",
+        "-t",
+        "ccc-api/public",
+        "ccc-api/serve.php"
+      ],
+      "port": 8001
+    },
+    {
+      "name": "ccc-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "ccc-web",
+        "run",
+        "start",
+        "--",
+        "-p",
+        "3001"
+      ],
+      "port": 3001
+    },
+    {
+      "name": "ccc-web-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "ccc-web",
+        "run",
+        "dev",
+        "--",
+        "-p",
+        "3001"
+      ],
+      "port": 3001
+    },
+    {
+      "name": "ccc-app",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "server.main:app",
+        "--app-dir",
+        "ccc-app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8765"
+      ],
+      "port": 8765
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "expo": {
+    "name": "MyGTApp",
+    "slug": "mygt",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#0058B8",
+    "ios": {
+      "bundleIdentifier": "com.kimfay.mygt",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true,
+          "NSAllowsArbitraryLoadsInWebContent": true
+        },
+        "NSLocalNetworkUsageDescription": "MyGTApp connects to the CCC server on your office network to show your figures."
+      }
+    },
+    "android": {
+      "package": "com.kimfay.mygt",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0058B8"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "serverUrl": "http://192.168.10.75:3001"
+    },
+    "plugins": [
+      "expo-status-bar",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-mark.png",
+          "imageWidth": 220,
+          "resizeMode": "contain",
+          "backgroundColor": "#0058B8"
+        }
+      ]
+    ]
+  }
+}

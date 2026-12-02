@@ -1,0 +1,163 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Services\AppSettings;
+use App\Services\DashboardCache;
+use App\Services\Metrics;
+use App\Services\MyGt;
+use App\Services\Scope;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+/** MyGTApp: a DSR sees only their own rep; managers see every rep in their area. ?period=day|week|month */
+class MyGtController extends Controller
+{
+    /** Alerts for managers: late check-ins, no check-in by noon (not on leave), and the end of day. Region by region, within the user's area. */
+    public function alerts(Request $r): JsonResponse
+    {
+        $u = $r->user();
+        if ($u->role === 'dsr') {
+            return response()->json(['message' => 'Alerts are for managers.'], 403);
+        }
+        $s = AppSettings::load();
+        $day = Metrics::availableDays()[0] ?? date('Y-m-d');
+        $scope = Scope::for($u, $s);
+        // cached per 5 minutes too, since "by noon" and "end of day" depend on the clock
+        $data = DashboardCache::remember('alerts:'.md5(json_encode([$day, $scope->signature, intdiv((int) date('G') * 60 + (int) date('i'), 5)])), fn () => \App\Services\MyAlerts::build($s, $day, $scope->subregions === null ? null : $scope));
+
+        return response()->json($data);
+    }
+
+    /** Customers: 80/20 month on month, channels and products, for the user's area (?region= narrows it) or a DSR's own book. ?period=day|week|month */
+    public function customers(Request $r): JsonResponse
+    {
+        $u = $r->user();
+        $s = AppSettings::load();
+        $day = Metrics::availableDays()[0] ?? date('Y-m-d');
+        $period = in_array($r->query('period'), ['day', 'week', 'month'], true) ? $r->query('period') : 'day';
+        $dsr = $u->role === 'dsr';
+        $scope = $dsr ? null : Scope::for($u, $s);
+        $byRegion = Metrics::regionsForDay($s, $day, $scope && $scope->subregions !== null ? $scope : null);
+        $region = ! $dsr && is_string($r->query('region')) && isset($byRegion[$r->query('region')]) ? $r->query('region') : null;
+        if ($dsr) {
+            $own = (string) $u->rep_key;
+            $raw = DB::table('rep_snapshots')->where('rep_key', $own)->orderByDesc('snapshot_id')->value('subregion');
+            $subs = $raw !== null ? [AppSettings::subregionOf($s, $own, $raw)] : [];
+        } else {
+            $own = null;
+            $subs = $region ? $byRegion[$region] : array_merge([], ...array_values($byRegion));
+        }
+        $sig = $dsr ? 'rep:'.$own : $scope->signature.'|'.$region;
+        $analysis = DashboardCache::remember('mycust:'.md5(json_encode([$period, $day, $sig])),
+            fn () => \App\Services\MyCustomers::build($s, $period, $day, $scope && $scope->subregions !== null ? $scope : null, $own, $region));
+        $key = $subs ? DashboardCache::remember('mykey:'.md5(json_encode([$day, $sig, $subs])), fn () => \App\Services\MyCustomers::keyOutlets($s, $day, $subs, $own)) : ['empty' => true];
+
+        return response()->json($analysis + ['key' => $key, 'regions' => $dsr ? [] : array_keys($byRegion), 'region' => $region]);
+    }
+
+    /** Unvisited outlets: a DSR sees their own; managers see their area, region by region. ?period=day|week|month */
+    public function unvisited(Request $r): JsonResponse
+    {
+        $u = $r->user();
+        $s = AppSettings::load();
+        $day = Metrics::availableDays()[0] ?? date('Y-m-d');
+        $period = in_array($r->query('period'), ['day', 'week', 'month'], true) ? $r->query('period') : 'day';
+        if ($u->role === 'dsr') {
+            return response()->json(\App\Services\Unvisited::build($s, $period, $day, null, (string) $u->rep_key));
+        }
+        $scope = Scope::for($u, $s);
+        $data = DashboardCache::remember('unvisited:'.md5(json_encode([$period, $day, $scope->signature])), fn () => \App\Services\Unvisited::build($s, $period, $day, $scope->subregions === null ? null : $scope));
+
+        return response()->json($data);
+    }
+
+    /** One rep's outlets on the latest day. A DSR always gets their own; a manager passes ?rep= within their area. */
+    public function route(Request $r): JsonResponse
+    {
+        $u = $r->user();
+        $s = AppSettings::load();
+        $day = Metrics::availableDays()[0] ?? date('Y-m-d');
+        if ($u->role === 'dsr') {
+            $key = (string) $u->rep_key;
+        } else {
+            $key = strtoupper(trim((string) $r->query('rep')));
+            $sub = DB::table('rep_snapshots')->where('rep_key', $key)->orderByDesc('snapshot_id')->value('subregion');
+            if ($key === '' || $sub === null || ! Scope::for($u, $s)->allows(AppSettings::subregionOf($s, $key, $sub))) {
+                return response()->json(['message' => 'That rep is not in your area.'], 403);
+            }
+        }
+        if ($key === '') {
+            return response()->json(['message' => 'Your account is not linked to a rep.'], 422);
+        }
+
+        return response()->json(DashboardCache::remember('myroute:'.md5($day.'|'.$key), fn () => \App\Services\MyRoute::build($s, $day, $key)));
+    }
+
+    /** Road to 30K: outlets served per month against the goals set in Settings. Everyone sees the national picture. */
+    public function road(Request $r): JsonResponse
+    {
+        $s = AppSettings::load();
+        $day = Metrics::availableDays()[0] ?? date('Y-m-d');
+        $sig = md5($day.json_encode($s['mygt']['road'] ?? []));
+        $national = DashboardCache::remember('road:'.$sig, fn () => \App\Services\Road::build($s, $day));
+        // the person's own part: their goal from the region goals admins set, shared out by outlets served
+        $reps = DashboardCache::remember('roadreps:'.md5($day.($national['last_full_month'] ?? '')), fn () => \App\Services\Road::perRep($s, $day, $national['last_full_month'] ?? null));
+
+        return response()->json($national + ['scope' => \App\Services\Road::scoped($s, $national, $reps, $r->user())]);
+    }
+
+    public function show(Request $r): JsonResponse
+    {
+        $u = $r->user();
+        $s = AppSettings::load();
+        $days = Metrics::availableDays();
+        $day = $days[0] ?? date('Y-m-d');
+        $period = in_array($r->query('period'), ['day', 'week', 'month'], true) ? $r->query('period') : 'day';
+
+        $snapId = DB::table('snapshots')->where('data_date', $day)->orderByDesc('pulled_at')->value('id');
+        if ($u->role === 'dsr') {
+            // a rep sees only themselves, plus totals for their subregion and region and their rank there
+            $own = $u->rep_key;
+            $mine = $own && $snapId ? DB::table('rep_snapshots')->where('snapshot_id', $snapId)->where('rep_key', $own)->first() : null;
+            if (! $mine) {
+                $mine = $own ? DB::table('rep_snapshots')->where('rep_key', $own)->orderByDesc('snapshot_id')->first() : null;
+            }
+            $sub = $mine ? AppSettings::subregionOf($s, $own, $mine->subregion) : null;
+            $region = $sub ? AppSettings::regionOf($s, $sub) : null;
+            $regionSubs = $region ? (Metrics::regionsForDay($s, $day)[$region] ?? [$sub]) : [];
+            $peers = [];
+            foreach ($snapId ? DB::table('rep_snapshots')->where('snapshot_id', $snapId)->get(['rep_key', 'subregion']) : [] as $x) {
+                if (in_array(AppSettings::subregionOf($s, $x->rep_key, $x->subregion), $regionSubs, true)) {
+                    $peers[] = $x->rep_key;
+                }
+            }
+            $peers = array_values(array_unique(array_merge($peers, $own ? [$own] : [])));
+            sort($peers);
+            $all = DashboardCache::remember('mygt:'.md5(json_encode([$period, $day, $peers])), fn () => MyGt::build($s, $period, $day, $peers));
+            $data = ['reps' => array_values(array_filter($all['reps'] ?? [], fn ($r) => $r['key'] === $own))] + $all;
+            $data['area'] = $own && $sub ? MyGt::area($all['reps'] ?? [], $own, $sub, $region) : null;
+            $latest = DB::table('snapshots')->where('data_date', $day)->max('pulled_at');
+
+            return response()->json($data + ['day' => $day, 'as_of' => $latest ? Metrics::clock(substr($latest, 11, 5)) : null,
+                'me' => ['name' => $u->name, 'role' => $u->role, 'role_label' => $u->toPublic()['role_label'], 'rep_key' => $u->rep_key]]);
+        } else {
+            // every rep on the latest sales report whose subregion this manager can see
+            $scope = Scope::for($u, $s);
+            $snap = DB::table('snapshots')->where('data_date', $day)->orderByDesc('pulled_at')->value('id');
+            $keys = [];
+            foreach ($snap ? DB::table('rep_snapshots')->where('snapshot_id', $snap)->get(['rep_key', 'subregion']) : [] as $x) {
+                if ($scope->allows(AppSettings::subregionOf($s, $x->rep_key, $x->subregion))) {
+                    $keys[] = $x->rep_key;
+                }
+            }
+        }
+        sort($keys);
+        $data = DashboardCache::remember('mygt:'.md5(json_encode([$period, $day, $keys])), fn () => MyGt::build($s, $period, $day, $keys));
+        $latest = DB::table('snapshots')->where('data_date', $day)->max('pulled_at');
+
+        return response()->json($data + ['day' => $day, 'as_of' => $latest ? Metrics::clock(substr($latest, 11, 5)) : null,
+            'me' => ['name' => $u->name, 'role' => $u->role, 'role_label' => $u->toPublic()['role_label'], 'rep_key' => $u->rep_key]]);
+    }
+}

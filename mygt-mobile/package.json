@@ -1,0 +1,23 @@
+{
+  "name": "mygt-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MyGTApp for iPhone and Android: a Capacitor shell that opens the MyGTApp web app (/my) from the CCC server.",
+  "scripts": {
+    "server": "node scripts/set-server.mjs",
+    "icons": "python scripts/make_icons.py ../ccc-web/public",
+    "sync": "node scripts/set-server.mjs && npx cap sync",
+    "android:apk": "node scripts/set-server.mjs && npx cap sync android && cd android && gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.3.5",
+    "@capacitor/core": "8.3.5",
+    "@capacitor/ios": "8.3.5"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.3.5"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
