@@ -65,6 +65,9 @@ class MyGt
         $trendDays = array_reverse(array_slice(array_values(array_filter($all, fn ($d) => $d <= $day)), 0, 7));
         $span = array_values(array_unique(array_merge($days, $trendDays)));
         $from30 = date('Y-m-d', strtotime("$day -29 day"));
+        // reps marked as having left (Leave and exits) on or before this day are not part of any team any more
+        $left = DB::table('rep_exits')->where('left_on', '<=', $day)->pluck('rep_key')->all();
+        $keys = array_values(array_diff($keys, $left));
         if (! $keys) {
             return ['reps' => []];
         }

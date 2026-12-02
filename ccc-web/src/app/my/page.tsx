@@ -683,7 +683,7 @@ export default function MyGtApp() {
   const navItems: { t: Tab; label: string; icon: React.ReactNode }[] = [
     { t: "home", label: dsr ? "Today" : multi && !nav.region ? "Overview" : "Team", icon: dsr ? <Home className="size-6" /> : <Users className="size-6" /> },
     ...(dsr ? [{ t: "route" as Tab, label: "Route", icon: <RouteIcon className="size-6" /> }] : []),
-    ...(hasAlerts ? [{ t: "alerts" as Tab, label: "Alerts", icon: <span className="relative"><Bell className="size-6" />{badge > 0 && <span className="num absolute -right-2.5 -top-1.5 min-w-[18px] rounded-full bg-[var(--act)] px-1 text-center text-[10.5px] font-semibold leading-[18px] text-white">{badge}</span>}</span> }] : []),
+    ...(hasAlerts ? [{ t: "alerts" as Tab, label: "Alerts", icon: <span className="relative"><Bell className="size-6" />{badge > 0 && <span className="num absolute -right-2.5 -top-1.5 min-w-[18px] rounded-full bg-[var(--act)] px-1 text-center text-[10.5px] font-semibold leading-[18px] text-white dark:text-[#2a0f0c]">{badge}</span>}</span> }] : []),
     { t: "customers", label: "Customers", icon: <Store className="size-6" /> },
     { t: "road", label: "30K", icon: <BarChart3 className="size-6" /> },
     { t: "profile", label: "Profile", icon: <UserIcon className="size-6" /> },
@@ -737,7 +737,7 @@ export default function MyGtApp() {
         <div className="flex items-center gap-2">
           {hasAlerts && (
             <button type="button" onClick={() => open("alerts")} aria-label="Alerts" className="relative grid size-11 place-items-center rounded-xl bg-accent-soft text-accent">
-              <Bell className="size-[22px]" />{badge > 0 && <span className="num absolute -right-1 -top-1 min-w-[18px] rounded-full bg-[var(--act)] px-1 text-center text-[10.5px] font-semibold leading-[18px] text-white">{badge}</span>}
+              <Bell className="size-[22px]" />{badge > 0 && <span className="num absolute -right-1 -top-1 min-w-[18px] rounded-full bg-[var(--act)] px-1 text-center text-[10.5px] font-semibold leading-[18px] text-white dark:text-[#2a0f0c]">{badge}</span>}
             </button>
           )}
           <button type="button" onClick={() => open("profile")} aria-label="Profile" className="grid size-11 place-items-center rounded-full bg-[#0A2A5C] text-[15px] font-semibold text-white">{initials(user.name)}</button>

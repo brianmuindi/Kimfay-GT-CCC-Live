@@ -59,6 +59,10 @@ export function MyGtSettingsCard({ value, onChange, thresholds }: { value: MyGtS
               const total = d.regions.reduce((n, r) => n + r.last, 0) || 1;
               const regions: Record<string, number> = {};
               d.regions.forEach((r) => { if (r.last) regions[r.region] = Math.round((v.road.goal * r.last) / total / 10) * 10; });
+              // rounding to 10s can leave the total a few off: give the difference to the biggest region, so it adds up exactly
+              const diff = v.road.goal - Object.values(regions).reduce((n, g) => n + g, 0);
+              const top = Object.keys(regions).sort((a, b) => regions[b] - regions[a])[0];
+              if (top && diff) regions[top] += diff;
               setRoad({ regions });
             }}>Fill from each region&apos;s share</button>
           <span className="text-[12px] text-muted">Starts every region at its share of last month&apos;s outlets × the national goal. Adjust, then Save settings. Each region&apos;s goal is shared out to its reps the same way.</span>
