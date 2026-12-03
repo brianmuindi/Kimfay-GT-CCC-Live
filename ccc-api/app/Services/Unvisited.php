@@ -66,7 +66,7 @@ class Unvisited
             $rep ??= ['key' => $r->rep_key, 'rep' => $r->rep, 'subregion' => $sub, 'count' => 0, 'outlets' => []];
             $rep['count']++;
             $o = &$rep['outlets'][$r->shop_id];
-            $o ??= ['shop_id' => $r->shop_id, 'shop' => $r->shop_name ?: 'Outlet '.$r->shop_id, 'route' => $r->route, 'dates' => []];
+            $o ??= ['shop_id' => $r->shop_id, 'shop' => MyRoute::tidy($r->shop_name) ?: 'Outlet '.$r->shop_id, 'route' => $r->route, 'dates' => []];
             $o['dates'][] = ['day' => $d, 'label' => date('D j M', strtotime($d))];
             unset($rep, $o);
         }

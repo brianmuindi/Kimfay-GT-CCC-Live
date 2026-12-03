@@ -52,9 +52,12 @@ export interface Settings {
 }
 /** MyGTApp targets and Road to 30K goals (Settings). */
 export interface MyGtSettings {
-  adherence_target: number; active_target: number | null; dormant_days: number;
+  adherence_target: number; active_target: number | null; active_per_day?: number; dormant_days: number;
   road: { title: string; goal: number; goal_month: string; regions: Record<string, number>; mapped_outlets: number | null; new_routes_outlets: number | null };
 }
+/** The outlets in one channel (Customers → Channels). */
+export interface MyChannelOutlets { channel: string; period: string; from: string; to: string; sales: number;
+  outlets: { id: string; name: string; location: string; reps: string[]; sales: number; lines: number; orders: number; last: string | null; last_label: string | null }[] }
 /** One outlet on the route screen. */
 export interface MyRouteOutlet { id: string; name: string | null; lines: number; value: number; time: string | null; off_plan: boolean; status: "ordered" | "off_plan" | "to_visit"; days_since: number | null; route?: string | null }
 export interface MyRouteData {
@@ -213,7 +216,7 @@ export type MyKpi = "sales" | "abv" | "active" | "lppc" | "adherence" | "product
 export interface MyArea { subregion: MyAreaAgg; region: MyAreaAgg; rank: Record<MyKpi, { rank: number; of: number } | null> }
 export interface MyData {
   period: "day" | "week" | "month"; from: string; to: string; days: number; month_pace: number; label: string; day: string; as_of: string | null;
-  targets: { lppc: number; productivity: number; adherence: number }; reps: MyRep[]; area?: MyArea | null; first_checkin_by?: string; selling_days?: number;
+  targets: { lppc: number; productivity: number; adherence: number; active_day?: number }; reps: MyRep[]; area?: MyArea | null; first_checkin_by?: string; selling_days?: number;
   me: { name: string; role: User["role"]; role_label: string; rep_key: string | null };
 }
 export interface MyAlertRep { rep: string; subregion: string; score: number; sales: number; achievement: number | null; lppc: number | null; productivity: number | null }
@@ -353,6 +356,7 @@ export const api = {
   myRoute: (rep?: string | null) => request<MyRouteData>(`/api/my/route${rep ? `?rep=${encodeURIComponent(rep)}` : ""}`),
   myRoad: () => request<MyRoadData>("/api/my/road"),
   myUnvisited: (period: "day" | "week" | "month") => request<MyUnvisitedData>(`/api/my/unvisited?period=${period}`),
+  myChannelOutlets: (name: string, period: "day" | "week" | "month", region: string | null) => request<MyChannelOutlets>(`/api/my/customers/channel?name=${encodeURIComponent(name)}&period=${period}${region ? `&region=${encodeURIComponent(region)}` : ""}`),
   myCustomers: (period: "day" | "week" | "month", region: string | null) => request<MyCustomersData>(`/api/my/customers?period=${period}${region ? `&region=${encodeURIComponent(region)}` : ""}`),
   lppc: (p: { day?: string | null; region?: string | null; subregion?: string | null }) => {
     const q = new URLSearchParams();

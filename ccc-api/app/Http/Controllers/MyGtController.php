@@ -57,6 +57,28 @@ class MyGtController extends Controller
         return response()->json($analysis + ['key' => $key, 'regions' => $dsr ? [] : array_keys($byRegion), 'region' => $region]);
     }
 
+    /** The outlets in one channel: ?name=<channel>&period=day|week|month&region=. A DSR gets their own outlets only. */
+    public function channelOutlets(Request $r): JsonResponse
+    {
+        $u = $r->user();
+        $s = AppSettings::load();
+        $day = Metrics::availableDays()[0] ?? date('Y-m-d');
+        $period = in_array($r->query('period'), ['day', 'week', 'month'], true) ? $r->query('period') : 'day';
+        $name = trim((string) $r->query('name'));
+        if ($name === '') {
+            return response()->json(['message' => 'Which channel?'], 422);
+        }
+        $dsr = $u->role === 'dsr';
+        $scope = $dsr ? null : Scope::for($u, $s);
+        $byRegion = Metrics::regionsForDay($s, $day, $scope && $scope->subregions !== null ? $scope : null);
+        $region = ! $dsr && is_string($r->query('region')) && isset($byRegion[$r->query('region')]) ? $r->query('region') : null;
+        $own = $dsr ? (string) $u->rep_key : null;
+        $sig = $dsr ? 'rep:'.$own : $scope->signature.'|'.$region;
+
+        return response()->json(DashboardCache::remember('mychan:'.md5(json_encode([$period, $day, $sig, $name])),
+            fn () => \App\Services\MyCustomers::channelOutlets($s, $period, $day, $scope && $scope->subregions !== null ? $scope : null, $own, $region, $name)));
+    }
+
     /** Unvisited outlets: a DSR sees their own; managers see their area, region by region. ?period=day|week|month */
     public function unvisited(Request $r): JsonResponse
     {

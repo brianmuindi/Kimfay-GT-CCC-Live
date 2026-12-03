@@ -19,6 +19,7 @@ Route::middleware(['auth:sanctum', 'role'])->group(function () {
     Route::get('/my/alerts', [MyGtController::class, 'alerts']);
     Route::get('/my/unvisited', [MyGtController::class, 'unvisited']);
     Route::get('/my/customers', [MyGtController::class, 'customers']);
+    Route::get('/my/customers/channel', [MyGtController::class, 'channelOutlets']);
     Route::get('/my/route', [MyGtController::class, 'route']);
     Route::get('/my/road', [MyGtController::class, 'road']);
 });

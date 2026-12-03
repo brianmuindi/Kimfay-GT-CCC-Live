@@ -134,6 +134,9 @@ function FullShell({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [rem, setRem] = useState(false);
   const [menu, setMenu] = useState(false);
+  // shown inside MyGTApp (admin "More" → a CCC page): MyGTApp gives the header and the way back
+  const [framedInApp, setFramedInApp] = useState(false);
+  useEffect(() => { try { setFramedInApp(window.self !== window.top); } catch { setFramedInApp(true); } }, []);
   const scroller = useRef<HTMLDivElement>(null);
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -200,7 +203,7 @@ function FullShell({ children }: { children: React.ReactNode }) {
       <div ref={scroller} className="min-w-0 overflow-x-clip lg:h-dvh lg:overflow-y-auto lg:overscroll-contain">
         <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur-md">
           {/* phone bar: menu, name, freshness, upload */}
-          <div className="flex items-center gap-2 border-b border-line bg-side px-3 py-2 text-white lg:hidden">
+          <div className={clsx("flex items-center gap-2 border-b border-line bg-side px-3 py-2 text-white lg:hidden", framedInApp && "hidden")}>
             <button type="button" onClick={() => setMenu(true)} aria-label="Open menu" aria-expanded={menu} className="grid size-10 place-items-center rounded-lg hover:bg-white/10"><Menu className="size-5" /></button>
             <span className="num whitespace-nowrap font-semibold">KIMFAY GT CCC</span>
             <span className="ml-1 flex min-w-0 items-center gap-1.5 text-[12px] text-side-muted">

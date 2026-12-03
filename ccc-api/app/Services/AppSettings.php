@@ -48,6 +48,7 @@ class AppSettings
         'mygt' => [
             'adherence_target' => 0.9,          // route adherence: planned outlets visited ÷ planned
             'active_target' => null,            // active customers per rep per month, used when the targets file has none
+            'active_per_day' => 25,             // every rep, every route day: at least this many outlets buying
             'dormant_days' => 30,               // an outlet on today's plan "hasn't bought" after this many days
             'road' => [
                 'title' => 'Road to 30K',

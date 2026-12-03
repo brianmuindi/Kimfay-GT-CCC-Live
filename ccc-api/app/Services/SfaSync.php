@@ -89,6 +89,14 @@ class SfaSync
             }
         }
         $routeIds = array_values(array_unique(array_merge([], ...array_values($routes))));
+        // route names live in bi_routes (bi_user_routes and bi_shop_routes have only the id)
+        foreach (array_chunk($routeIds, 500) as $chunk) {
+            foreach (self::sfa()->table('bi_routes')->whereIn('route_id', $chunk)->get(['route_id', 'route_name']) as $rn) {
+                if (! empty($rn->route_name)) {
+                    $routeNames[$rn->route_id] ??= trim((string) $rn->route_name);
+                }
+            }
+        }
         $shopCol = self::col('bi_shop_routes', ['shop_id', 'shopid', 'customer_id', 'customerid', 'outlet_id']);
         if (! $shopCol) {
             throw new \RuntimeException('bi_shop_routes has no shop id column ('.implode(', ', self::$cols['bi_shop_routes'] ?? []).')');
@@ -112,7 +120,7 @@ class SfaSync
         }
         // outlet names from the customer master where the route view has none
         $missing = array_values(array_diff(array_unique(array_merge([], ...array_values($byRoute))), array_keys($names)));
-        $cmName = $missing ? self::col('bi_customer_master', ['CUSTOMER_NAME', 'SHOPNAME', 'SHOP_NAME', 'NAME', 'OUTLET_NAME']) : null;
+        $cmName = $missing ? self::col('bi_customer_master', ['CUSTOMERNAME', 'CUSTOMER_NAME', 'SHOPNAME', 'SHOP_NAME', 'NAME', 'OUTLET_NAME']) : null;
         if ($cmName) {
             foreach (array_chunk($missing, 500) as $chunk) {
                 foreach (self::sfa()->table('bi_customer_master')->whereIn('SHOPID', $chunk)->get(['SHOPID', $cmName]) as $g) {

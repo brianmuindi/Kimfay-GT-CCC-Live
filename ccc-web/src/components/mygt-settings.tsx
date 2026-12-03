@@ -5,7 +5,7 @@ import { api, type MyGtSettings } from "@/lib/api";
 import { Card, T, btn, input } from "./ui";
 
 export const MYGT_DEFAULT: MyGtSettings = {
-  adherence_target: 0.9, active_target: null, dormant_days: 30,
+  adherence_target: 0.9, active_target: null, active_per_day: 25, dormant_days: 30,
   road: { title: "Road to 30K", goal: 30000, goal_month: "2027-12", regions: {}, mapped_outlets: null, new_routes_outlets: null },
 };
 
@@ -29,9 +29,9 @@ export function MyGtSettingsCard({ value, onChange, thresholds }: { value: MyGtS
         <label className={lab}>Route adherence target (%)
           <input type="number" min={0} max={100} step={1} className={input} value={Math.round(v.adherence_target * 100)} onChange={(e) => onChange({ ...v, adherence_target: Number(e.target.value) / 100 })} />
         </label>
-        <label className={lab}>Active customers per rep a month
-          <input type="number" min={0} step={1} className={input} placeholder="From the targets file" value={v.active_target ?? ""} onChange={(e) => onChange({ ...v, active_target: num(e.target.value) })} />
-          <span className="text-[11.5px]">Used for reps the uploaded targets file has no outlet target for.</span>
+        <label className={lab}>Active customers per route day
+          <input type="number" min={1} step={1} className={input} value={v.active_per_day ?? 25} onChange={(e) => onChange({ ...v, active_per_day: Math.max(1, Number(e.target.value) || 25) })} />
+          <span className="text-[11.5px]">Every rep, every day they work: at least this many outlets buying. Week and month use the average per day worked.</span>
         </label>
         <label className={lab}>“Hasn&apos;t bought” after (days)
           <input type="number" min={1} step={1} className={input} value={v.dormant_days} onChange={(e) => onChange({ ...v, dormant_days: Number(e.target.value) || 30 })} />

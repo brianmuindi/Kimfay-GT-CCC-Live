@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlarmClock, BarChart3, Bell, BellRing, Check, ChevronDown, ChevronRight, Copy, CalendarX2, Home, Route as RouteIcon, Share2, Store, Trophy, User as UserIcon, UserX, Users } from "lucide-react";
+import { AlarmClock, BarChart3, Bell, BellRing, Check, ChevronDown, ChevronRight, Copy, CalendarX2, Home, LayoutGrid, Route as RouteIcon, Share2, Store, Trophy, User as UserIcon, UserX, Users } from "lucide-react";
 import clsx from "clsx";
 import { api, type MyAlertRegion, type MyAlertsData, type MyCustomersData, type MyKeyData, type MyKeyRep, type MyProduct, type MyUnvisitedData, type MyUnvisitedRep } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { KimFayMark } from "@/components/shell";
 import { PERIODS, TONE_PILL, TONE_TEXT, cap, clock, dec, firstName, initials, kes, kesN, mins, pct, rankIn, setDayWord, type Period, type Tone } from "./gt-lib";
-import { DsrHome, Failed, Loading, ProfileView, RegionsList, RepDetail, RoadView, RouteView, TeamView } from "./gt-screens";
+import { DsrHome, Failed, Loading, MoreView, PageFrame, ProfileView, RegionsList, RepDetail, RoadView, RouteView, TeamView } from "./gt-screens";
 
 /** Blue summary card (KF Sight style), used by Alerts and Customers. */
 function Hero({ children }: { children: React.ReactNode }) {
@@ -226,9 +226,16 @@ function useAlertNotifications(a: MyAlertsData | undefined) {
 /** WhatsApp text: one rep's unvisited outlets. */
 const unvisitedText = (r: MyUnvisitedRep, u: MyUnvisitedData) =>
   `*Unvisited outlets: ${r.rep}* (${r.subregion}, ${u.label})\n${r.count} missed ${r.count === 1 ? "visit" : "visits"} at ${r.distinct} ${r.distinct === 1 ? "outlet" : "outlets"}\n\n`
-  + r.outlets.map((o) => `• ${o.shop}${o.route ? ` (${o.route})` : ""}: ${o.dates.map((x) => x.label).join(", ")}`).join("\n");
+  + byRoute(r.outlets).map(([route, list]) => `*${route}* (${list.length})\n` + list.map((o) => `• ${o.shop}: ${o.dates.map((x) => x.label).join(", ")}`).join("\n")).join("\n\n");
 
 /** One rep: the count, and on tap each outlet with the dates it was missed. */
+/** Missed outlets grouped by their route, the route with most missed outlets first. */
+const byRoute = (outlets: MyUnvisitedRep["outlets"]) => {
+  const m = new Map<string, MyUnvisitedRep["outlets"]>();
+  outlets.forEach((o) => { const k = o.route || "Route not recorded"; m.set(k, [...(m.get(k) ?? []), o]); });
+  return [...m.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+};
+
 function UnvisitedRepRow({ r, u, open, onToggle }: { r: MyUnvisitedRep; u: MyUnvisitedData; open: boolean; onToggle: () => void }) {
   return (
     <div className={clsx("rounded-3xl border bg-panel shadow-sm transition", open ? "border-accent/40" : "border-line")}>
@@ -243,24 +250,31 @@ function UnvisitedRepRow({ r, u, open, onToggle }: { r: MyUnvisitedRep; u: MyUnv
       </button>
       {open && (
         <div className="border-t border-line px-3 pb-3">
-          <ul className="divide-y divide-line">
-            {r.outlets.map((o) => (
-              <li key={o.shop_id} className="py-2.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="min-w-0 truncate text-[14px] font-medium">{o.shop}</span>
-                  {o.dates.length > 1 && <span className="num shrink-0 text-[12px] font-semibold t-act">missed {o.dates.length}×</span>}
-                </div>
-                {o.route && <div className="truncate text-[12px] text-muted">{o.route}</div>}
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {o.dates.map((x) => (
-                    <span key={x.day} className="inline-flex items-center gap-1 rounded-full bg-panel-2 px-2 py-0.5 text-[11.5px] text-muted">
-                      <CalendarX2 className="size-3" />{x.label}{u.is_today && x.day === u.to ? " · not yet" : ""}
-                    </span>
-                  ))}
-                </div>
-              </li>
-            ))}
-          </ul>
+          {byRoute(r.outlets).map(([route, list]) => (
+            <section key={route} className="mt-2.5">
+              <div className="flex items-baseline justify-between gap-2 rounded-xl bg-accent-soft px-3 py-2">
+                <span className="flex min-w-0 items-center gap-1.5 truncate text-[12.5px] font-semibold text-accent"><RouteIcon className="size-3.5 shrink-0" />{route}</span>
+                <span className="num shrink-0 text-[12px] font-semibold text-accent">{list.length} {list.length === 1 ? "outlet" : "outlets"}</span>
+              </div>
+              <ul className="divide-y divide-line">
+                {list.map((o) => (
+                  <li key={o.shop_id} className="py-2.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="min-w-0 truncate text-[14px] font-medium">{o.shop}</span>
+                      {o.dates.length > 1 && <span className="num shrink-0 text-[12px] font-semibold t-act">missed {o.dates.length}×</span>}
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {o.dates.map((x) => (
+                        <span key={x.day} className="inline-flex items-center gap-1 rounded-full bg-panel-2 px-2 py-0.5 text-[11.5px] text-muted">
+                          <CalendarX2 className="size-3" />{x.label}{u.is_today && x.day === u.to ? " · not yet" : ""}
+                        </span>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
           <ShareBar text={unvisitedText(r, u)} />
         </div>
       )}
@@ -461,7 +475,38 @@ function KeyView({ k, self }: { k: MyKeyData; self: boolean }) {
   );
 }
 
+/** The outlets in one channel, opened under its row: biggest first, with town, rep, orders and last order. */
+function ChannelOutletList({ name, period, region }: { name: string; period: Period; region: string | null }) {
+  const q = useQuery({ queryKey: ["my-channel", name, period, region], queryFn: () => api.myChannelOutlets(name, period, region), staleTime: 60_000 });
+  const [all, setAll] = useState(false);
+  if (q.isLoading) return <div className="mt-2 h-14 animate-pulse rounded-xl bg-grid" />;
+  if (q.isError || !q.data) return <p className="mt-2 rounded-xl bg-act-bg px-3 py-2 text-[13px] text-act">Couldn&apos;t load the outlets.</p>;
+  const list = q.data.outlets, shown = all ? list : list.slice(0, 15);
+  const text = `${name} outlets · ${q.data.from === q.data.to ? q.data.to : `${q.data.from} to ${q.data.to}`}\n` + list.map((o, i) => `${i + 1}. ${o.name}${o.location ? ` (${o.location})` : ""}: KES ${kesN(o.sales)}, ${o.orders} order${o.orders === 1 ? "" : "s"}`).join("\n");
+  return (
+    <div className="mt-2 rounded-xl border border-line bg-panel-2">
+      <ul className="divide-y divide-line">
+        {shown.map((o, i) => (
+          <li key={o.id} className="flex items-start gap-2.5 px-3 py-2">
+            <span className="num mt-0.5 w-6 shrink-0 text-right text-[12px] text-muted">{i + 1}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13.5px] font-semibold">{o.name}</span>
+              <span className="block truncate text-[11.5px] text-muted">{[o.location, o.reps.join(", "), o.last_label ? `last ${o.last_label}` : null].filter(Boolean).join(" · ")}</span>
+            </span>
+            <span className="shrink-0 text-right"><span className="num block text-[13.5px] font-semibold">{kesN(o.sales)}</span><span className="block text-[11px] text-muted">{o.orders} order{o.orders === 1 ? "" : "s"} · {o.lines} lines</span></span>
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2">
+        {list.length > 15 ? <button type="button" onClick={() => setAll(!all)} className="text-[13px] font-semibold text-accent">{all ? "Show fewer" : `Show all ${list.length}`}</button> : <span className="text-[12px] text-muted">{list.length} outlet{list.length === 1 ? "" : "s"}</span>}
+        <ShareBar text={text} />
+      </div>
+    </div>
+  );
+}
+
 function ChannelsView({ c }: { c: MyCustomersData }) {
+  const [open, setOpen] = useState<string | null>(null);
   // channels that sold nothing in the period are left out
   const ch = { ...c.channels, rows: c.channels.rows.filter((r) => r.sales > 0) };
   const change = ch.prev_sales ? ch.sales / ch.prev_sales - 1 : null;
@@ -488,14 +533,17 @@ function ChannelsView({ c }: { c: MyCustomersData }) {
         <ul className="divide-y divide-line">
           {ch.rows.map((r) => (
             <li key={r.name} className="py-2.5">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="min-w-0 truncate text-[14px] font-semibold">{r.name}</span>
-                <span className="flex shrink-0 items-baseline gap-2"><span className="num text-[14px] font-semibold">{kesN(r.sales)}</span><Delta v={r.change} /></span>
-              </div>
-              <Share v={r.share} />
-              <div className="mt-1 flex gap-3 text-[11.5px] text-muted">
-                <span>{r.share != null && r.share > 0 && r.share < 0.01 ? "<1%" : pct(r.share)} of sales</span><span>{r.outlets} outlets</span><span>ABV {kesN(r.abv)}</span><span>LPPC {dec(r.lppc)}</span>
-              </div>
+              <button type="button" onClick={() => setOpen(open === r.name ? null : r.name)} aria-expanded={open === r.name} className="block w-full text-left">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-1 truncate text-[14px] font-semibold">{r.name}<ChevronDown className={clsx("size-4 shrink-0 text-muted transition", open === r.name && "rotate-180")} /></span>
+                  <span className="flex shrink-0 items-baseline gap-2"><span className="num text-[14px] font-semibold">{kesN(r.sales)}</span><Delta v={r.change} /></span>
+                </div>
+                <Share v={r.share} />
+                <div className="mt-1 flex gap-3 text-[11.5px] text-muted">
+                  <span>{r.share != null && r.share > 0 && r.share < 0.01 ? "<1%" : pct(r.share)} of sales</span><span className="font-semibold text-accent">{r.outlets} outlets</span><span>ABV {kesN(r.abv)}</span><span>LPPC {dec(r.lppc)}</span>
+                </div>
+              </button>
+              {open === r.name && <ChannelOutletList name={r.name} period={c.period} region={c.region} />}
             </li>
           ))}
         </ul>
@@ -623,7 +671,7 @@ function CustomersView({ period, dsr, section, setSection, region, setRegion }: 
 }
 
 
-type Tab = "home" | "route" | "alerts" | "customers" | "road" | "profile";
+type Tab = "home" | "route" | "alerts" | "customers" | "road" | "more" | "profile";
 
 /**
  * MyGTApp, in the KF Sight GT module design. Each person sees their own part of the business:
@@ -643,6 +691,7 @@ export default function MyGtApp() {
   const [custSection, setCustSection] = useState<CustSection>("key");
   const [custRegion, setCustRegion] = useState<string | null>(null);
   const [nav, setNav] = useState<{ region?: string; rep?: string; route?: boolean }>({});
+  const [framed, setFramed] = useState<{ href: string; label: string } | null>(null);
   const q = useQuery({ queryKey: ["my", period], queryFn: () => api.my(period), staleTime: 60_000, refetchInterval: 5 * 60_000 });
   const qa = useQuery({ queryKey: ["my-alerts"], queryFn: api.myAlerts, enabled: hasAlerts, staleTime: 60_000, refetchInterval: 5 * 60_000 });
   const d = q.data;
@@ -665,7 +714,7 @@ export default function MyGtApp() {
   const regionReps = (name?: string) => (name ? reps.filter((r) => r.region === name) : reps);
   const top = () => window.scrollTo({ top: 0 });
   const go = (n: typeof nav) => { setNav(n); top(); };
-  const open = (t: Tab) => { setTab(t); if (t === "home" && tab === "home") setNav({}); top(); };
+  const open = (t: Tab) => { setTab(t); if (t === "home" && tab === "home") setNav({}); if (t === "more") setFramed(null); top(); };
   const periods: [Period, string][] = PERIODS.map(([v, l]) => [v, v === "day" && stale ? "Latest day" : l]);
   const areaTitle = user.role === "asm" && user.subregions.length ? user.subregions.join(" · ") : regions.length === 1 ? regions[0] : "Your area";
 
@@ -683,9 +732,10 @@ export default function MyGtApp() {
   const navItems: { t: Tab; label: string; icon: React.ReactNode }[] = [
     { t: "home", label: dsr ? "Today" : multi && !nav.region ? "Overview" : "Team", icon: dsr ? <Home className="size-6" /> : <Users className="size-6" /> },
     ...(dsr ? [{ t: "route" as Tab, label: "Route", icon: <RouteIcon className="size-6" /> }] : []),
-    ...(hasAlerts ? [{ t: "alerts" as Tab, label: "Alerts", icon: <span className="relative"><Bell className="size-6" />{badge > 0 && <span className="num absolute -right-2.5 -top-1.5 min-w-[18px] rounded-full bg-[var(--act)] px-1 text-center text-[10.5px] font-semibold leading-[18px] text-white dark:text-[#2a0f0c]">{badge}</span>}</span> }] : []),
+    // Alerts: opened from the bell in the header (with the count), so no tab here
     { t: "customers", label: "Customers", icon: <Store className="size-6" /> },
     { t: "road", label: "30K", icon: <BarChart3 className="size-6" /> },
+    ...(user.role === "admin" ? [{ t: "more" as Tab, label: "More", icon: <LayoutGrid className="size-6" /> }] : []),
     { t: "profile", label: "Profile", icon: <UserIcon className="size-6" /> },
   ];
 
@@ -700,6 +750,7 @@ export default function MyGtApp() {
   let body: React.ReactNode;
   if (tab === "route" && dsr) body = <RouteView rep={null} />;
   else if (tab === "road") body = <RoadView />;
+  else if (tab === "more" && user.role === "admin") body = framed ? <PageFrame href={framed.href} label={framed.label} onBack={() => { setFramed(null); top(); }} /> : <MoreView onOpen={(href, label) => { setFramed({ href, label }); top(); }} />;
   else if (tab === "profile") body = <ProfileView user={user} onSignOut={signOut} />;
   else if (tab === "alerts" && hasAlerts) {
     body = (

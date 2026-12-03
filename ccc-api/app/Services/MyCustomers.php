@@ -30,6 +30,50 @@ class MyCustomers
         return [$pf, $pt];
     }
 
+    /**
+     * The outlets in one channel (customer category) for the period, biggest first: name, town, rep(s), sales, orders,
+     * lines and last order. Same area rules as the channel totals in build().
+     */
+    public static function channelOutlets(array $s, string $period, string $day, ?Scope $scope, ?string $onlyRep, ?string $region, string $channel): array
+    {
+        $from = match ($period) {
+            'week' => date('Y-m-d', strtotime('monday this week', strtotime($day))),
+            'month' => date('Y-m-01', strtotime($day)),
+            default => $day,
+        };
+        $out = [];
+        $q = DB::table('order_lines')->whereBetween('data_date', [$from, $day])
+            ->when($onlyRep !== null, fn ($x) => $x->where('rep_key', $onlyRep))
+            ->groupBy('customer_id', 'rep_key', 'subregion', 'customer_category')
+            ->selectRaw("customer_id, rep_key, subregion, coalesce(nullif(trim(customer_category), ''), 'Unknown') c, max(customer_name) n, max(location) loc, max(rep) rep, sum(value) v, count(*) l, count(distinct data_date) d, max(data_date) last");
+        foreach ($q->get() as $x) {
+            if (self::title($x->c) !== $channel) {
+                continue;
+            }
+            if ($onlyRep === null) {
+                $sub = AppSettings::subregionOf($s, (string) $x->rep_key, (string) $x->subregion);
+                if (($scope && ! $scope->allows($sub)) || ($region !== null && AppSettings::regionOf($s, $sub) !== $region)) {
+                    continue;
+                }
+            }
+            $o = &$out[(string) $x->customer_id];
+            $o ??= ['id' => (string) $x->customer_id, 'name' => MyRoute::tidy($x->n) ?? 'Outlet '.$x->customer_id, 'location' => self::title($x->loc), 'reps' => [],
+                'sales' => 0.0, 'lines' => 0, 'orders' => 0, 'last' => null];
+            $o['sales'] += (float) $x->v;
+            $o['lines'] += (int) $x->l;
+            $o['orders'] += (int) $x->d;
+            $o['reps'][MyRoute::tidy($x->rep) ?? (string) $x->rep_key] = true;
+            $o['last'] = max((string) $o['last'], (string) $x->last);
+            unset($o);
+        }
+        $rows = array_values(array_map(fn ($o) => ['reps' => array_keys($o['reps']), 'sales' => round($o['sales'], 2),
+            'last_label' => $o['last'] ? date('D j M', strtotime($o['last'])) : null] + $o, $out));
+        usort($rows, fn ($a, $b) => $b['sales'] <=> $a['sales']);
+
+        return ['channel' => $channel, 'period' => $period, 'from' => $from, 'to' => $day, 'outlets' => $rows,
+            'sales' => round(array_sum(array_column($rows, 'sales')), 2)];
+    }
+
     public static function build(array $s, string $period, string $day, ?Scope $scope, ?string $onlyRep, ?string $region): array
     {
         $from = match ($period) {
