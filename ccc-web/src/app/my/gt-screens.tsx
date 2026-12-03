@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { AlertTriangle, ArrowLeft, CalendarOff, ChevronRight, ClipboardList, Clock3, Combine, Gauge, GitCompareArrows, KeyRound, LayoutDashboard, Layers, ListChecks, LogOut, MapPinned, MessageCircle, MessageCircleQuestion, MessagesSquare, NotebookPen, Route as RouteIcon, Rows3, Settings as SettingsIcon, Store, Trophy, Upload, UserCog, Users as UsersIcon } from "lucide-react";
+import { ThemeSwitch } from "@/components/theme-switch";
 import { api, type MyData, type MyRep, type MyRoadData, type MyRouteData, type MyRouteOutlet, type User } from "@/lib/api";
 import {
   agg, dec, figOf, firstName, initials, kes, kesN, pct, ratio, toneOf, when,
@@ -641,6 +642,10 @@ export function ProfileView({ user, onSignOut }: { user: User; onSignOut: () => 
       {user.can.dashboard && (
         <Link href="/" className="flex items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3.5 text-[14.5px] font-semibold"><LayoutDashboard className="size-5 text-accent" /><span className="flex-1">Open the CCC dashboard</span><ChevronRight className="size-4 text-muted" /></Link>
       )}
+      <Panel className="flex flex-col gap-2.5 p-4">
+        <div className="flex items-baseline justify-between"><span className="text-[14.5px] font-semibold">Appearance</span><span className="text-[12px] text-muted">Auto follows your phone</span></div>
+        <ThemeSwitch />
+      </Panel>
       <Panel className="flex flex-col">
         <button type="button" onClick={() => { setOpen(!open); setMsg(null); }} className="flex items-center gap-3 px-4 py-3.5 text-left text-[14.5px] font-semibold"><KeyRound className="size-5 text-accent" /><span className="flex-1">Change password</span><ChevronRight className={clsx("size-4 text-muted transition", open && "rotate-90")} /></button>
         {open && (

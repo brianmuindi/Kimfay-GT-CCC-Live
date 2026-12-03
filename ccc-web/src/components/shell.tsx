@@ -11,6 +11,7 @@ import { nowMin, shortDate, toMin, todayISO } from "@/lib/format";
 import { remindersOn, setReminders } from "./reminders";
 import { input } from "./ui";
 import { RepSheet } from "./rep-sheet";
+import { ThemeSwitch } from "./theme-switch";
 import { BrandSplash } from "./splash";
 
 const NAV = [
@@ -70,6 +71,10 @@ function SideContent({ path, onNavigate, status, rem, toggleRem }: {
               </button>
             )}
           </div>
+        </div>
+        <div className="mb-3 rounded-xl bg-white/5 p-3 text-[12.5px]">
+          <div className="mb-2 px-1 text-side-muted">Theme</div>
+          <ThemeSwitch tone="side" />
         </div>
         <div className="rounded-xl bg-white/5 p-4 text-[12.5px]">
           <div className="flex items-center gap-2 text-white">

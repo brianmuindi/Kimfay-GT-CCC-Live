@@ -15,7 +15,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${plex.variable} ${plexCondensed.variable} ${plexMono.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`${plex.variable} ${plexCondensed.variable} ${plexMono.variable}`}>
+      <head>
+        {/* the saved theme (Light / Dark) before the page draws, so it never flashes the other one */}
+        <script dangerouslySetInnerHTML={{ __html: "try{var t=localStorage.getItem('kf:theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}" }} />
+      </head>
       <body>
         <Providers>
           <Shell>{children}</Shell>

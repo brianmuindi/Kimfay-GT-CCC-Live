@@ -37,8 +37,9 @@
   --logo-chip: transparent;
   color-scheme: light;
 }
+/* Dark: when the device is dark and the user hasn't picked Light, or when the user picked Dark (Profile / sidebar). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0b111b; --panel: #111a28; --panel-2: #162133; --ink: #e6ecf5; --muted: #95a3b8; --line: #23324a;
     --accent: #7ea2ff; --accent-soft: #1b2b4d; --s1: #7ea2ff; --s2: #d29ae6; --s3: #f0b44f; --s4: #5fcfa5;
     --good: #57d08f; --watch: #f0b44f; --act: #ff8a7d; --good-bg: #12301f; --watch-bg: #3a2b10; --act-bg: #3f1b18;
@@ -46,6 +47,24 @@
     --side-on: rgb(255 255 255 / 0.1); --side-on-ink: #ffffff;
     --strip: #070c14; --strip-ink: #ffffff; --strip-muted: #6f7d93; --strip-line: transparent; --logo-chip: #ffffff;
     color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b111b; --panel: #111a28; --panel-2: #162133; --ink: #e6ecf5; --muted: #95a3b8; --line: #23324a;
+  --accent: #7ea2ff; --accent-soft: #1b2b4d; --s1: #7ea2ff; --s2: #d29ae6; --s3: #f0b44f; --s4: #5fcfa5;
+  --good: #57d08f; --watch: #f0b44f; --act: #ff8a7d; --good-bg: #12301f; --watch-bg: #3a2b10; --act-bg: #3f1b18;
+  --grid: #1c2a40; --pace: #7d8ba1; --side: #070c14; --side-ink: #c9d3e1; --side-muted: #6f7d93;
+  --side-on: rgb(255 255 255 / 0.1); --side-on-ink: #ffffff;
+  --strip: #070c14; --strip-ink: #ffffff; --strip-muted: #6f7d93; --strip-line: transparent; --logo-chip: #ffffff;
+  color-scheme: dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
+
+/* Tailwind's dark: follows the same rule */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) { @slot; }
   }
 }
 
