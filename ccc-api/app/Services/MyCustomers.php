@@ -259,7 +259,7 @@ class MyCustomers
         foreach ($m['outlets'] as $o) {
             if ($o['status'] !== 'Bought') {
                 $rows[$o['rep_key']][] = ['id' => $o['id'], 'outlet' => $o['outlet'], 'segment' => $o['segment'], 'location' => $o['location'], 'status' => $o['status'],
-                    'tier' => $o['tier'], 'base_sales' => $o['base_sales'], 'due_by' => $o['due_by'], 'cycle' => $o['cycle'], 'last_any' => $o['last_any'], 'days_since' => $o['days_since']];
+                    'tier' => $o['tier'], 'base_sales' => $o['base_sales'], 'due_by' => $o['due_by'], 'due_to' => $o['due_to'], 'cycle' => $o['cycle'], 'last_any' => $o['last_any'], 'days_since' => $o['days_since']];
             }
         }
         $g = [];
@@ -285,7 +285,7 @@ class MyCustomers
 
         return [
             'base_label' => $m['base_label'], 'current_label' => $m['current_label'], 'days_into_month' => $m['days_into_month'], 'days_in_month' => $m['days_in_month'],
-            'base_complete' => $m['base_complete'], 'base_outlets' => $sum('base_outlets'), 'bought' => $sum('bought'),
+            'base_complete' => $m['base_complete'], 'grace' => $m['grace'] ?? 3, 'base_outlets' => $sum('base_outlets'), 'bought' => $sum('bought'),
             'rate' => $sum('base_outlets') ? $sum('bought') / $sum('base_outlets') : null, 'expected' => round($sum('expected'), 1),
             'overdue' => $sum('overdue'), 'due_later' => $sum('due_later'), 'not_bought_sales' => round($sum('not_bought_sales'), 2), 'regions' => $regions,
         ];

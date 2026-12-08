@@ -148,7 +148,7 @@ export function MonthView({ m, d, all }: { m: KeyMonth; d: Dashboard; all: boole
                   <td className={T.td}><div className="whitespace-nowrap">{x.rep}</div>{all && <div className="text-[12px] text-muted">{x.subregion}</div>}</td>
                   <td className={`${T.td} ${T.n}`}><div>{F.kesk(x.base_sales)}</div><div className="text-[12px] text-muted">{F.pct(x.base_share)} of rep · {x.base_orders}×</div></td>
                   <td className={`${T.td} whitespace-nowrap`}>{x.bought ? <Chip tone="good">Bought · {x.orders}×</Chip> : x.status === "Overdue" ? <Chip tone="act">Overdue</Chip> : <Chip tone="watch">Due later</Chip>}
-                    {!x.bought && <div className="mt-0.5 text-[12px] text-muted">should buy by {dDay(x.due_by)}</div>}</td>
+                    {!x.bought && <div className="mt-0.5 text-[12px] text-muted">should buy {x.due_to && x.due_to !== x.due_by ? <>{dDay(x.due_by)} – {dDay(x.due_to)}</> : <>by {dDay(x.due_by)}</>}</div>}</td>
                   <td className={`${T.td} whitespace-nowrap text-[12.5px]`}>~{x.cycle} days<div className="text-[12px] text-muted">{x.base_order_days} order days in {B}</div></td>
                   <td className={`${T.td} ${T.n}`}>{x.bought ? F.kesk(x.sales) : "—"}</td>
                   <td className={`${T.td} whitespace-nowrap`}>{x.last_any ? <>{dDay(x.last_any)}<div className={clsx("text-[12px]", !x.bought ? "t-act" : "text-muted")}>{x.days_since === 0 ? "today" : `${x.days_since} days ago`}</div></> : "—"}</td>

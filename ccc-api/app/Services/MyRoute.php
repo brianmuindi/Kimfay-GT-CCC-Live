@@ -96,6 +96,12 @@ class MyRoute
         $toVisit = array_values(array_filter($rows, fn ($r) => $r['status'] === 'to_visit'));
         // the SFA's not-visited list can cover every route for the weekday, not just this week's: the plan caps the count
         $left = max(0, $planned - min($visited, $planned));
+        // adherence on active outlets only (bought since the 1st of two months back, or confirmed trading)
+        $act = ActiveRoute::days([$repKey], [$day], $day)[$repKey][$day] ?? null;
+        // a rep on a route rotation: the route they're working (or due), worked out from their visits
+        if (! empty($act['route'])) {
+            $routeNames = [$act['route']];
+        }
 
         return [
             'day' => $day, 'day_label' => date('D j M', strtotime($day)), 'rep_key' => $repKey, 'rep' => $x->rep ?? $repKey,
@@ -107,7 +113,8 @@ class MyRoute
                 'off_plan' => count(array_filter($ordered, fn ($o) => $o['off_plan'])), 'off_route_requests' => $offRoute,
                 'to_visit' => $synced ? min(count($toVisit), $left) : $left, 'to_visit_listed' => count($toVisit), 'no_order_visits' => max(0, $visited - count($ordered)),
             ],
-            'adherence' => $planned ? min($visited, $planned) / $planned : null,
+            'adherence' => $act ? ($act['planned'] ? min($act['visited'], $act['planned']) / $act['planned'] : null) : ($planned ? min($visited, $planned) / $planned : null),
+            'active' => $act ? $act + ['since' => ActiveRoute::since($day), 'since_label' => date('j M', strtotime(ActiveRoute::since($day)))] : null,
             'dormant_days' => $dormantDays,
             'dormant_on_plan' => count(array_filter($toVisit, fn ($r) => $r['days_since'] === null || $r['days_since'] >= $dormantDays)),
             'has_todo_list' => $synced,

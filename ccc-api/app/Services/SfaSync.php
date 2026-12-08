@@ -76,19 +76,27 @@ class SfaSync
     private static function storeUnvisited(array $reps, string $day): int
     {
         $routes = [];
+        $allRoutes = [];
         $routeNames = [];
         $urName = self::col('bi_user_routes', ['route_name', 'routename', 'ROUTE_NAME']);
         foreach (array_chunk(array_keys($reps), 500) as $chunk) {
             foreach (self::sfa()->table('bi_user_routes')->whereIn('userid', $chunk)->get() as $r) {
+                if ($urName && ! empty($r->{$urName})) {
+                    $routeNames[$r->route_id] = (string) $r->{$urName};
+                }
+                // every active route the rep has (for route_outlets), and the ones on today's plan (for unvisited)
+                if (strtolower((string) $r->status) === 'active') {
+                    $allRoutes[$r->userid][] = $r;
+                }
                 if (self::routeOn($r, $day)) {
                     $routes[$r->userid][] = $r->route_id;
-                    if ($urName && ! empty($r->{$urName})) {
-                        $routeNames[$r->route_id] = (string) $r->{$urName};
-                    }
                 }
             }
         }
-        $routeIds = array_values(array_unique(array_merge([], ...array_values($routes))));
+        $routeIds = array_values(array_unique(array_merge(
+            array_merge([], ...array_values($routes)),
+            array_map(fn ($r) => $r->route_id, array_merge([], ...array_values($allRoutes)))
+        )));
         // route names live in bi_routes (bi_user_routes and bi_shop_routes have only the id)
         foreach (array_chunk($routeIds, 500) as $chunk) {
             foreach (self::sfa()->table('bi_routes')->whereIn('route_id', $chunk)->get(['route_id', 'route_name']) as $rn) {
@@ -129,6 +137,45 @@ class SfaSync
             }
         }
 
+        // the day's check-ins, kept: they tell which route a rep on a rotation is working
+        $visits = [];
+        foreach ($reps as $userId => $r) {
+            foreach (array_keys($r['shops']) as $sid) {
+                $visits[] = ['data_date' => $day, 'rep_key' => Ingest::key($r['name']), 'shop_id' => (string) $sid];
+            }
+        }
+        if (\Illuminate\Support\Facades\Schema::hasTable('visit_log')) {
+            DB::transaction(function () use ($visits, $day, $reps) {
+                foreach (array_chunk(array_map(fn ($r) => Ingest::key($r['name']), array_values($reps)), 400) as $chunk) {
+                    DB::table('visit_log')->where('data_date', $day)->whereIn('rep_key', $chunk)->delete();
+                }
+                foreach (array_chunk($visits, 400) as $chunk) {
+                    DB::table('visit_log')->insertOrIgnore($chunk);
+                }
+            });
+        }
+        // reps on a route rotation (Settings): the day's route is the one they're actually working (or due next),
+        // not the SFA's week-of-month pick
+        $s = AppSettings::load();
+        $byKey = [];
+        foreach ($reps as $userId => $r) {
+            $byKey[Ingest::key($r['name'])] = $userId;
+        }
+        foreach (RouteRotation::reps($s, array_keys($byKey)) as $key) {
+            $userId = $byKey[$key];
+            $seen = array_fill_keys(array_map('strval', array_keys($reps[$userId]['shops'])), true);
+            $dr = RouteRotation::dayRoute($key, $day, $seen + RouteRotation::visitedOn($key, $day));
+            if ($dr) {
+                $routes[$userId] = [$dr['route_id']];
+                $routeNames[$dr['route_id']] ??= $dr['name'];
+                foreach (array_keys($dr['shops']) as $sid) {
+                    if (! in_array($sid, $byRoute[$dr['route_id']] ?? [], true)) {
+                        $byRoute[$dr['route_id']][] = $sid;
+                    }
+                }
+            }
+        }
+
         $rows = [];
         foreach ($routes as $userId => $rids) {
             $r = $reps[$userId];
@@ -145,10 +192,35 @@ class SfaSync
                 }
             }
         }
-        DB::transaction(function () use ($rows, $day) {
+        // the whole route plan of each rep synced, so adherence can count only the active outlets on it
+        $plan = [];
+        $now = date('Y-m-d H:i:s');
+        foreach ($allRoutes as $userId => $rs) {
+            $r = $reps[$userId];
+            $key = Ingest::key($r['name']);
+            foreach ($rs as $ur) {
+                foreach (array_unique($byRoute[$ur->route_id] ?? []) as $sid) {
+                    // one row per schedule: the same route can be planned on several days / weeks
+                    $plan[$key.'|'.$ur->route_id.'|'.$sid.'|'.strtoupper((string) $ur->visit_day).'|'.($ur->visit_week ?? '').'|'.strtolower((string) ($ur->visit_frequency ?? ''))] = ['rep_key' => $key, 'rep' => Ingest::title($r['name']), 'route_id' => (string) $ur->route_id,
+                        'route' => $routeNames[$ur->route_id] ?? null, 'shop_id' => $sid, 'shop_name' => $names[$sid] ?? null,
+                        'visit_day' => strtoupper(substr((string) $ur->visit_day, 0, 3)) ?: null, 'visit_week' => is_numeric($ur->visit_week ?? null) ? (int) $ur->visit_week : null,
+                        'visit_frequency' => strtolower((string) ($ur->visit_frequency ?? '')) ?: null, 'synced_at' => $now];
+                }
+            }
+        }
+        $planKeys = array_values(array_unique(array_column($plan, 'rep_key')));
+        DB::transaction(function () use ($rows, $day, $plan, $planKeys) {
             DB::table('unvisited_outlets')->where('data_date', $day)->delete();
             foreach (array_chunk($rows, 400) as $chunk) {
                 DB::table('unvisited_outlets')->insert($chunk);
+            }
+            if ($planKeys && \Illuminate\Support\Facades\Schema::hasTable('route_outlets')) {
+                foreach (array_chunk($planKeys, 400) as $chunk) {
+                    DB::table('route_outlets')->whereIn('rep_key', $chunk)->delete();
+                }
+                foreach (array_chunk(array_values($plan), 300) as $chunk) {
+                    DB::table('route_outlets')->insert($chunk);
+                }
             }
         });
 

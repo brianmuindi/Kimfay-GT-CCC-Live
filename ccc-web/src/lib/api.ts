@@ -52,8 +52,8 @@ export interface Settings {
 }
 /** MyGTApp targets and Road to 30K goals (Settings). */
 export interface MyGtSettings {
-  adherence_target: number; active_target: number | null; active_per_day?: number; dormant_days: number;
-  road: { title: string; goal: number; goal_month: string; regions: Record<string, number>; mapped_outlets: number | null; new_routes_outlets: number | null };
+  adherence_target: number; active_target: number | null; active_per_day?: number; coverage_per_day?: number; rotation_subregions?: string[]; dormant_days: number; order_grace?: number;
+  road: { title: string; goal: number; goal_month: string; regions: Record<string, number>; growth?: Record<string, number>; route_stretch?: number; rep_min?: number; rep_max?: number; baseline_from?: string; baseline_to?: string; mapped_outlets: number | null; new_routes_outlets: number | null };
 }
 /** The outlets in one channel (Customers → Channels). */
 export interface MyChannelOutlets { channel: string; period: string; from: string; to: string; sales: number;
@@ -64,13 +64,23 @@ export interface MyRouteData {
   day: string; day_label: string; rep_key: string; rep: string; routes: string[]; route_outlets: number; first_checkin: string | null;
   counts: { planned: number; visited: number; on_plan: number; ordered: number; productive: number; off_plan: number; off_route_requests: number; to_visit: number; to_visit_listed?: number; no_order_visits: number };
   adherence: number | null; dormant_days: number; dormant_on_plan: number; has_todo_list: boolean; outlets: MyRouteOutlet[];
+  /** adherence on active outlets only: planned active outlets, how many visited, and lapsed ones left out */
+  active?: { planned: number; visited: number; lapsed: number; since: string; since_label: string } | null;
 }
+export interface MyLapsedOutlet { shop_id: string; shop: string; routes: string[]; days: string[]; last_order: string | null; check: { status: "active" | "closed"; note: string | null; by: string | null; at: string } | null }
+export interface MyLapsedData { available: boolean; since: string; since_label?: string; on_route?: number; active?: number; lapsed?: number; to_confirm?: number; closed?: number; outlets: MyLapsedOutlet[] }
 export interface MyRoadData {
   title: string; goal: number; goal_month: string; goal_label: string; month: string; month_label: string; current: number;
+  baseline?: number; baseline_label?: string; baseline_from?: string; baseline_to?: string;
   last_full_month: string | null; last_full_label: string | null; last_full: number; share: number; per_month: number; months_left: number; gap: number;
   actuals: { month: string; label: string; value: number; partial: boolean }[]; milestones: { month: string; label: string; goal: number }[];
   levers: { key: string; label: string; sub: string; value: number | null }[];
-  regions: { region: string; current: number; last: number; goal: number | null }[]; history_from: string | null;
+  regions: { region: string; current: number; last: number; goal: number | null; factor?: number | null; custom?: boolean; reps_last?: number;
+    reps_goal?: number | null; new_routes?: number; route?: number;
+    reps?: { key: string; rep: string; subregion: string; last: number; current: number; goal: number | null; per_month: number | null; route?: number | null; cap?: number; floored?: boolean; at_max?: boolean }[] }[];
+  history_from: string | null;
+  /** rep-first goals: national goal ÷ all reps' outlets last full month; reps_goal = the reps' goals added up */
+  growth?: number | null; reps_goal?: number; new_routes?: number; new_reps?: number | null; typical_cap?: number | null; route_stretch?: number; rep_min?: number; rep_max?: number;
   /** the viewer's own part: a DSR's goal, an ASM/RSM's area and reps. "national" for NSM, viewer and admin. */
   scope?: RoadScope;
 }
@@ -166,7 +176,7 @@ export interface KeyMonthRow {
   base_sales: number; base_orders: number; base_share: number; cum_share: number; bought: boolean; orders: number; sales: number; last_order: string | null;
   via: string[]; via_other: boolean; last_any: string | null; days_since: number | null; duplicate: KeyDup | null;
   /** usual days between orders (from last month), the date it should have bought by, and where it stands */
-  cycle: number; due_by: string; status: "Bought" | "Overdue" | "Due later"; base_order_days: number;
+  cycle: number; due_by: string; due_to?: string; status: "Bought" | "Overdue" | "Due later"; base_order_days: number;
 }
 export interface KeyMonth {
   base_from: string; base_to: string; base_label: string; current_from: string; current_to: string; current_label: string;
@@ -207,6 +217,7 @@ export interface MyRep {
   target: number | null; daily_target: number | null; abv: number | null; abv_target: number | null;
   lppc: number | null; lines: number; orders: number; productivity: number | null; visits: number; buying: number;
   adherence: number | null; planned: number; on_plan: number; on_route_share: number | null; off_route: number; sales: number; days_worked: number; days: number;
+  unique_visits?: number; lapsed_planned?: number; adherence_active?: boolean;
   /** latest day: first check-in (HH:MM) and the PJP route names */
   first_checkin?: string | null; routes_today?: string[];
   trend: { day: string; label: string; sales: number; abv: number | null; lppc: number | null; productivity: number | null; adherence: number | null; active: number; worked: boolean }[];
@@ -216,7 +227,7 @@ export type MyKpi = "sales" | "abv" | "active" | "lppc" | "adherence" | "product
 export interface MyArea { subregion: MyAreaAgg; region: MyAreaAgg; rank: Record<MyKpi, { rank: number; of: number } | null> }
 export interface MyData {
   period: "day" | "week" | "month"; from: string; to: string; days: number; month_pace: number; label: string; day: string; as_of: string | null;
-  targets: { lppc: number; productivity: number; adherence: number; active_day?: number }; reps: MyRep[]; area?: MyArea | null; first_checkin_by?: string; selling_days?: number;
+  targets: { lppc: number; productivity: number; adherence: number; active_day?: number; coverage_day?: number }; reps: MyRep[]; area?: MyArea | null; first_checkin_by?: string; selling_days?: number;
   me: { name: string; role: User["role"]; role_label: string; rep_key: string | null };
 }
 export interface MyAlertRep { rep: string; subregion: string; score: number; sales: number; achievement: number | null; lppc: number | null; productivity: number | null }
@@ -232,20 +243,21 @@ export interface MyAlertsData {
   noon_ready: boolean; eod_ready: boolean; counts: { late: number; missing: number }; regions: MyAlertRegion[];
   messages: { late: string; missing: string; eod: string };
 }
-export interface MyUnvisitedOutlet { shop_id: string; shop: string; route: string | null; dates: { day: string; label: string }[] }
-export interface MyUnvisitedRep { key: string; rep: string; subregion: string; count: number; distinct: number; outlets: MyUnvisitedOutlet[] }
+export interface MyUnvisitedOutlet { shop_id: string; shop: string; route: string | null; dates: { day: string; label: string }[]; lapsed?: boolean; last_order?: string | null; lapsed_days?: number | null; lapsed_plus?: boolean }
+export interface MyUnvisitedRep { key: string; rep: string; subregion: string; count: number; distinct: number; outlets: MyUnvisitedOutlet[]; lapsed?: MyUnvisitedOutlet[]; lapsed_count?: number }
 export interface MyUnvisitedData {
   available: boolean; period: "day" | "week" | "month"; from: string; to: string; is_today: boolean; label: string; total: number; distinct: number;
-  leave_days_left_out: number; regions: { region: string; count: number; distinct: number; reps: MyUnvisitedRep[] }[];
+  leave_days_left_out: number; regions: { region: string; count: number; distinct: number; lapsed?: number; reps: MyUnvisitedRep[] }[];
+  lapsed?: number; active_since?: string | null;
 }
-export interface MyKeyOutlet { id: string; outlet: string; segment: string; location: string; status: "Overdue" | "Due later"; tier: string; base_sales: number; due_by: string; cycle: number; last_any: string | null; days_since: number | null }
+export interface MyKeyOutlet { id: string; outlet: string; segment: string; location: string; status: "Overdue" | "Due later"; tier: string; base_sales: number; due_by: string; due_to?: string; cycle: number; last_any: string | null; days_since: number | null }
 export interface MyKeyRep {
   key: string; rep: string; subregion: string; inactive: boolean; base_outlets: number; bought: number; rate: number | null; expected: number; on_pace: boolean;
   overdue: number; due_later: number; base_sales: number; current_sales: number; not_bought_sales: number; outlets: MyKeyOutlet[];
 }
 export interface MyKeyRegion { region: string; base_outlets: number; bought: number; rate: number | null; expected: number; overdue: number; due_later: number; not_bought_sales: number; reps: MyKeyRep[] }
 export interface MyKeyData {
-  empty?: boolean; base_label: string; current_label: string; days_into_month: number; days_in_month: number; base_complete: boolean;
+  empty?: boolean; base_label: string; current_label: string; days_into_month: number; days_in_month: number; base_complete: boolean; grace?: number;
   base_outlets: number; bought: number; rate: number | null; expected: number; overdue: number; due_later: number; not_bought_sales: number; regions: MyKeyRegion[];
 }
 export interface MyChannel { name: string; sales: number; lines: number; outlets: number; orders: number; prev_sales: number; prev_outlets: number; share: number | null; abv: number | null; lppc: number | null; change: number | null }
@@ -355,6 +367,9 @@ export const api = {
   myAlerts: () => request<MyAlertsData>("/api/my/alerts"),
   myRoute: (rep?: string | null) => request<MyRouteData>(`/api/my/route${rep ? `?rep=${encodeURIComponent(rep)}` : ""}`),
   myRoad: () => request<MyRoadData>("/api/my/road"),
+  myLapsed: (rep?: string | null) => request<MyLapsedData>(`/api/my/lapsed${rep ? `?rep=${encodeURIComponent(rep)}` : ""}`),
+  checkOutlet: (shop: string, status: "active" | "closed" | "clear", rep?: string | null) =>
+    request<{ ok: boolean }>(`/api/my/lapsed/${encodeURIComponent(shop)}`, json({ status, rep: rep ?? undefined })),
   myUnvisited: (period: "day" | "week" | "month") => request<MyUnvisitedData>(`/api/my/unvisited?period=${period}`),
   myChannelOutlets: (name: string, period: "day" | "week" | "month", region: string | null) => request<MyChannelOutlets>(`/api/my/customers/channel?name=${encodeURIComponent(name)}&period=${period}${region ? `&region=${encodeURIComponent(region)}` : ""}`),
   myCustomers: (period: "day" | "week" | "month", region: string | null) => request<MyCustomersData>(`/api/my/customers?period=${period}${region ? `&region=${encodeURIComponent(region)}` : ""}`),

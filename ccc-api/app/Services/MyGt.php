@@ -124,18 +124,33 @@ class MyGt
         $offRoute = $days ? DB::table('off_route')->whereIn('rep_key', $keys)->whereIn('data_date', $days)
             ->groupBy('rep_key')->selectRaw('rep_key, count(*) n')->pluck('n', 'rep_key')->all() : [];
 
+        // adherence on ACTIVE outlets only (bought in the last two full months or this month, or confirmed trading):
+        // per rep and synced day, active outlets planned and visited. Days without it use the sales report's planned visits.
+        $act = ActiveRoute::days($keys, $span, $day);
+
         // figures for one rep over a set of days
-        $sum = function (string $k, array $ds) use ($snap, $ord) {
-            $t = ['planned' => 0, 'visits' => 0, 'on_plan' => 0, 'buying' => 0, 'lines' => 0, 'orders' => 0, 'on_route' => 0, 'sales' => 0.0, 'worked' => 0];
+        $sum = function (string $k, array $ds) use ($snap, $ord, $act) {
+            $t = ['planned' => 0, 'visits' => 0, 'on_plan' => 0, 'buying' => 0, 'lines' => 0, 'orders' => 0, 'on_route' => 0, 'sales' => 0.0, 'worked' => 0, 'lapsed' => 0, 'active_days' => 0, 'unique' => 0];
             foreach ($ds as $d) {
                 $x = $snap[$k][$d] ?? null;
                 $o = $ord[$k][$d] ?? ['lines' => 0, 'outlets' => [], 'on_route' => 0];
                 $planned = $x ? (int) $x->planned_visits : 0;
                 $actual = $x ? (int) $x->actual_visits : 0;
                 $outlets = count($o['outlets']);
-                $t['planned'] += $planned;
+                $a = $x ? ($act[$k][$d] ?? null) : null;
+                if ($a) {
+                    // active outlets on the day's plan, and how many of them the rep checked in at
+                    $t['planned'] += $a['planned'];
+                    $t['on_plan'] += min($a['visited'], $a['planned']);
+                    $t['lapsed'] += $a['lapsed'];
+                    $t['active_days']++;
+                } else {
+                    $t['planned'] += $planned;
+                    $t['on_plan'] += min($actual, $planned);
+                }
                 $t['visits'] += $actual;
-                $t['on_plan'] += min($actual, $planned);
+                // coverage: different outlets the rep checked in at that day
+                $t['unique'] += $x ? (int) $x->unique_visits : 0;
                 $t['buying'] += min(max((int) ($x->productive_calls ?? 0), $outlets), max($actual, $outlets));
                 $t['lines'] += $o['lines'];
                 $t['orders'] += $outlets;
@@ -171,12 +186,17 @@ class MyGt
                     'month' => (int) ($monthOutlets[$k] ?? 0), 'target' => $t['outlets'] ?? (isset($s['mygt']['active_target']) && $s['mygt']['active_target'] ? (float) $s['mygt']['active_target'] : null)],
                 // the latest day: first check-in time and today's PJP route(s)
                 'first_checkin' => ($x = $snap[$k][$day] ?? null) && $x->first_checkin ? substr($x->first_checkin, 11, 5) : null,
-                'routes_today' => MyRoute::thisWeek(array_keys($routes[$k][strtoupper(date('D', strtotime($day)))] ?? []), $day),
+                'routes_today' => ! empty($act[$k][$day]['route']) ? [$act[$k][$day]['route']]
+                    : MyRoute::thisWeek(array_keys($routes[$k][strtoupper(date('D', strtotime($day)))] ?? []), $day),
+                'route_detected' => $act[$k][$day]['route_how'] ?? null,
                 'target' => isset($t['value']) ? round($t['value'] / $sdays * count($days), 2) : null, 'daily_target' => isset($t['value']) ? round($t['value'] / $sdays, 2) : null,
                 'abv' => $p['orders'] ? round($p['sales'] / $p['orders'], 2) : null, 'abv_target' => $t['abv'] ?? null,
                 'lppc' => $p['lppc'], 'lines' => $p['lines'], 'orders' => $p['orders'],
                 'productivity' => $p['productivity'], 'visits' => $p['visits'], 'buying' => min($p['buying'], $p['visits']),
                 'adherence' => $p['adherence'], 'planned' => $p['planned'], 'on_plan' => $p['on_plan'], 'on_route_share' => $p['on_route_share'],
+                // planned outlets left out of adherence because they haven't bought lately (the rep is asked to confirm them)
+                'lapsed_planned' => $p['lapsed'], 'adherence_active' => $p['active_days'] > 0,
+                'unique_visits' => $p['unique'],
                 'off_route' => (int) ($offRoute[$k] ?? 0), 'sales' => round($p['sales'], 2), 'days_worked' => $p['worked'], 'days' => count($days),
                 'trend' => $trend,
             ];
@@ -188,7 +208,8 @@ class MyGt
             'label' => match ($period) { 'week' => 'This week', 'month' => date('F', strtotime($day)), default => date('D j M', strtotime($day)) },
             'targets' => ['lppc' => (float) ($s['thresholds']['lppc']['good'] ?? 4), 'productivity' => (float) ($s['thresholds']['productivity']['good'] ?? 0.9),
                 'adherence' => (float) ($s['mygt']['adherence_target'] ?? self::ADHERENCE_TARGET),
-                'active_day' => (int) ($s['mygt']['active_per_day'] ?? 25)],
+                'active_day' => (int) ($s['mygt']['active_per_day'] ?? 25),
+                'coverage_day' => (int) ($s['mygt']['coverage_per_day'] ?? 25)],
             'first_checkin_by' => $s['first_checkin_by'] ?? '09:00',
             'selling_days' => $sdays,
             'reps' => $reps,

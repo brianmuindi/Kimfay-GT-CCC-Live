@@ -49,14 +49,24 @@ class AppSettings
             'adherence_target' => 0.9,          // route adherence: planned outlets visited ÷ planned
             'active_target' => null,            // active customers per rep per month, used when the targets file has none
             'active_per_day' => 25,             // every rep, every route day: at least this many outlets buying
+            'coverage_per_day' => 25,           // expected coverage: every rep, every day worked, at least this many different outlets visited
+            // reps here work their routes in turn (week 1, 2, 3, then 1 again): the day's route is detected from their visits
+            'rotation_subregions' => ['Upper Mountain', 'Lower Mountain', 'Nairobi West'],
             'dormant_days' => 30,               // an outlet on today's plan "hasn't bought" after this many days
+            'order_grace' => 3,                 // 80/20: days after an outlet's usual buying day before it counts as overdue
             'road' => [
                 'title' => 'Road to 30K',
                 'goal' => 30000,                // outlets served (bought) in a month, nationwide
                 'goal_month' => '2027-12',      // 'Y-m' when the goal should be reached
                 'regions' => [],                // region => monthly outlet goal at goal_month
                 'mapped_outlets' => null,       // known outlets on no DSR route (from a census), shown as a lever
-                'new_routes_outlets' => null,   // outlets expected from new routes and DSRs, shown as a lever
+                'new_routes_outlets' => null,   // outlets expected from new routes and DSRs, shown as a lever (else worked out from the routes)
+                'growth' => [],                 // region => its own growth factor (else the national goal ÷ all reps' outlets served)
+                'route_stretch' => 0.2,         // a rep's goal is capped at the outlets on their routes, plus this much for outlets added to them
+                'rep_min' => 250,               // no rep's goal is below this, whatever the region
+                'rep_max' => 400,               // and none is above this; the rest goes to others in the region, then new routes
+                'baseline_from' => '2026-10',   // the baseline: unique outlets that bought at least once in these months
+                'baseline_to' => '2026-11',
             ],
         ],
         'regions' => [

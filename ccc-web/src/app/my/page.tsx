@@ -8,7 +8,7 @@ import { api, type MyAlertRegion, type MyAlertsData, type MyCustomersData, type 
 import { useAuth } from "@/lib/auth";
 import { KimFayMark } from "@/components/shell";
 import { PERIODS, TONE_PILL, TONE_TEXT, cap, clock, dec, firstName, initials, kes, kesN, mins, pct, rankIn, setDayWord, type Period, type Tone } from "./gt-lib";
-import { DsrHome, Failed, Loading, MoreView, PageFrame, ProfileView, RegionsList, RepDetail, RoadView, RouteView, TeamView } from "./gt-screens";
+import { DsrHome, Failed, LapsedBlock, Loading, MoreView, PageFrame, ProfileView, RegionsList, RepDetail, RoadView, RouteView, TeamView } from "./gt-screens";
 
 /** Blue summary card (KF Sight style), used by Alerts and Customers. */
 function Hero({ children }: { children: React.ReactNode }) {
@@ -226,7 +226,10 @@ function useAlertNotifications(a: MyAlertsData | undefined) {
 /** WhatsApp text: one rep's unvisited outlets. */
 const unvisitedText = (r: MyUnvisitedRep, u: MyUnvisitedData) =>
   `*Unvisited outlets: ${r.rep}* (${r.subregion}, ${u.label})\n${r.count} missed ${r.count === 1 ? "visit" : "visits"} at ${r.distinct} ${r.distinct === 1 ? "outlet" : "outlets"}\n\n`
-  + byRoute(r.outlets).map(([route, list]) => `*${route}* (${list.length})\n` + list.map((o) => `• ${o.shop}: ${o.dates.map((x) => x.label).join(", ")}`).join("\n")).join("\n\n");
+  + byRoute(r.outlets).map(([route, list]) => `*${route}* (${list.length})\n` + list.map((o) => `• ${o.shop}: ${o.dates.map((x) => x.label).join(", ")}`).join("\n")).join("\n\n")
+  + (r.lapsed_count ? `
+
+Plus ${r.lapsed_count} lapsed ${r.lapsed_count === 1 ? "outlet" : "outlets"} on the plan (no order lately): please confirm if still trading.` : "");
 
 /** One rep: the count, and on tap each outlet with the dates it was missed. */
 /** Missed outlets grouped by their route, the route with most missed outlets first. */
@@ -243,7 +246,7 @@ function UnvisitedRepRow({ r, u, open, onToggle }: { r: MyUnvisitedRep; u: MyUnv
         <Avatar name={r.rep} tone={r.count ? "act" : "good"} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[14.5px] font-semibold">{r.rep}</div>
-          <div className="truncate text-[12px] text-muted">{r.subregion} · {r.count} missed {r.count === 1 ? "visit" : "visits"}</div>
+          <div className="truncate text-[12px] text-muted">{r.subregion} · {r.count} missed {r.count === 1 ? "visit" : "visits"}{r.lapsed_count ? ` · ${r.lapsed_count} lapsed` : ""}</div>
         </div>
         <span className="shrink-0 text-right leading-none"><span className="num block text-[20px] font-semibold t-act">{r.distinct}</span><span className="text-[10px] text-muted">{r.distinct === 1 ? "outlet" : "outlets"}</span></span>
         <ChevronDown className={clsx("size-4 shrink-0 text-muted transition-transform", open && "rotate-180")} />
@@ -275,6 +278,8 @@ function UnvisitedRepRow({ r, u, open, onToggle }: { r: MyUnvisitedRep; u: MyUnv
               </ul>
             </section>
           ))}
+          {!r.outlets.length && <p className="py-3 text-[13px] text-good">Every active outlet on the plan was visited.</p>}
+          <div className="-mx-3 mt-2"><LapsedBlock items={r.lapsed ?? []} since={u.active_since} /></div>
           <ShareBar text={unvisitedText(r, u)} />
         </div>
       )}
@@ -359,10 +364,12 @@ function Delta({ v, className }: { v: number | null; className?: string }) {
   return <span className={clsx("num text-[12px] font-semibold", up ? "t-good" : "t-act", className)}>{up ? "▲" : "▼"} {Math.abs(Math.round(v * 100))}%</span>;
 }
 
-function Share({ v, tone = "accent" }: { v: number | null; tone?: "accent" | "good" | "act" }) {
+/** A share bar; `mark` (0–1) draws where on-track is by now. */
+function Share({ v, tone = "accent", mark }: { v: number | null; tone?: "accent" | "good" | "act"; mark?: number | null }) {
   return (
-    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-grid">
+    <div className="relative mt-1.5 h-1.5 rounded-full bg-grid">
       <div className={clsx("h-full rounded-full", tone === "good" ? "bg-[var(--good)]" : tone === "act" ? "bg-[var(--act)]" : "bg-accent")} style={{ width: `${Math.max(2, Math.min(100, (v ?? 0) * 100))}%` }} />
+      {mark != null && mark > 0 && <span title="On track by now" className="absolute -top-1 h-3.5 w-0.5 rounded-full bg-ink/70" style={{ left: `calc(${Math.min(100, mark * 100)}% - 1px)` }} />}
     </div>
   );
 }
@@ -377,23 +384,31 @@ function Panel({ title, note, children }: { title: string; note?: string; childr
   );
 }
 
+/** An order cycle is a window, not a date: "5–8 Dec", or "30 Nov–2 Dec" across months. */
+const dueWindow = (from: string, to?: string) => {
+  const f = new Date(`${from}T00:00`), t = new Date(`${to || from}T00:00`);
+  const dm = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  if (+f === +t) return dm(f);
+  return f.getMonth() === t.getMonth() ? `${f.getDate()}–${dm(t)}` : `${dm(f)}–${dm(t)}`;
+};
+
 const keyText = (r: MyKeyRep, k: MyKeyData) =>
   `*Top outlets to win back: ${r.rep}* (${r.subregion})\n${r.bought} of your ${r.base_outlets} top outlets from ${k.base_label} have bought in ${k.current_label}.\n\n`
-  + r.outlets.slice(0, 15).map((o) => `• ${o.outlet}${o.location ? ` (${o.location})` : ""}: ${o.status === "Overdue" ? "OVERDUE" : `due by ${new Date(`${o.due_by}T00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`}, ${ago(o.days_since)}`).join("\n")
+  + r.outlets.slice(0, 15).map((o) => `• ${o.outlet}${o.location ? ` (${o.location})` : ""}: ${o.status === "Overdue" ? "OVERDUE" : `due ${dueWindow(o.due_by, o.due_to)}`}, ${ago(o.days_since)}`).join("\n")
   + (r.outlets.length > 15 ? `\n…and ${r.outlets.length - 15} more.` : "") + "\n\nPlease visit or call each one and get their order in.";
 
 function KeyRepRow({ r, k, open, onToggle }: { r: MyKeyRep; k: MyKeyData; open: boolean; onToggle: () => void }) {
-  const tone: Tone = r.on_pace ? "good" : r.overdue > 0 ? "act" : "watch";
+  const tone: Tone = r.on_pace ? "none" : "act";
   return (
     <div className={clsx("rounded-3xl border bg-panel shadow-sm", open ? "border-accent/40" : "border-line")}>
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 p-3 text-left">
         <Avatar name={r.rep} tone={tone} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[14.5px] font-semibold">{r.rep}{r.inactive && <span className="ml-1.5 text-[11px] font-normal text-muted">(not on today&apos;s report)</span>}</div>
-          <div className="truncate text-[12px] text-muted">{r.bought} of {r.base_outlets} bought · {r.overdue} overdue</div>
-          <Share v={r.rate} tone={tone === "good" ? "good" : tone === "act" ? "act" : "accent"} />
+          <div className="truncate text-[12px] text-muted">{r.bought} of {r.base_outlets} bought · <span className={clsx("font-semibold", r.overdue ? "t-act" : "t-good")}>{r.overdue} overdue</span></div>
+          <Share v={r.rate} tone={r.on_pace ? "accent" : "act"} mark={r.base_outlets ? r.expected / r.base_outlets : null} />
         </div>
-        <span className={clsx("num shrink-0 text-[18px] font-semibold", TONE_TEXT[tone])}>{pct(r.rate)}</span>
+        <span className={clsx("num shrink-0 text-[18px] font-semibold", r.on_pace ? "text-accent" : "t-act")}>{pct(r.rate)}</span>
         <ChevronDown className={clsx("size-4 shrink-0 text-muted transition-transform", open && "rotate-180")} />
       </button>
       {open && (
@@ -405,7 +420,7 @@ function KeyRepRow({ r, k, open, onToggle }: { r: MyKeyRep; k: MyKeyData; open: 
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="min-w-0 truncate text-[14px] font-medium">{o.outlet}</span>
                     <span className={clsx("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold", o.status === "Overdue" ? "bg-act-bg text-act" : "bg-watch-bg text-watch")}>
-                      {o.status === "Overdue" ? "Overdue" : `Due by ${new Date(`${o.due_by}T00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`}
+                      {o.status === "Overdue" ? "Overdue" : `Due ${dueWindow(o.due_by, o.due_to)}`}
                     </span>
                   </div>
                   <div className="mt-0.5 text-[12px] text-muted">{[o.segment, o.location].filter(Boolean).join(" · ")}</div>
@@ -442,11 +457,11 @@ function KeyView({ k, self }: { k: MyKeyData; self: boolean }) {
           <div className="min-w-0">
             <div className="text-[12px] uppercase tracking-wider opacity-80">Top outlets · {k.base_label} → {k.current_label}</div>
             <div className="text-[18px] font-semibold leading-snug">{k.bought} of {k.base_outlets} have bought this month</div>
-            <div className="mt-1 text-[12.5px] opacity-90">Day {k.days_into_month} of {k.days_in_month} · {behind ? `${behind} behind their usual rhythm` : "on pace with their usual rhythm"}</div>
+            <div className="mt-1 text-[12.5px] opacity-90">Day {k.days_into_month} of {k.days_in_month} · {Math.round(k.expected)} usually buy by now · {behind ? `${behind} behind` : "on track"}</div>
           </div>
         </div>
         <div className="mt-4 grid grid-cols-3 gap-2">
-          <HeroStat value={String(k.overdue)} label="overdue" sub="past usual day" tone={k.overdue ? "act" : "good"} />
+          <HeroStat value={String(k.overdue)} label="overdue" sub={`${k.grace ?? 3}+ days past usual`} tone={k.overdue ? "act" : "good"} />
           <HeroStat value={String(k.due_later)} label="due later" sub="still in rhythm" />
           <HeroStat value={kesN(k.not_bought_sales)} label="at stake" sub={`${k.base_label.split(" ")[0]} sales`} />
         </div>
@@ -459,10 +474,10 @@ function KeyView({ k, self }: { k: MyKeyData; self: boolean }) {
               <button type="button" onClick={() => setOpenRegion(open ? null : g.region)} aria-expanded={open} className="flex w-full items-center gap-3 rounded-3xl border border-line bg-panel p-4 text-left shadow-sm">
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[15px] font-semibold">{g.region}</div>
-                  <div className="text-[12px] text-muted">{g.bought} of {g.base_outlets} bought · {g.overdue} overdue · {kesN(g.not_bought_sales)} at stake</div>
-                  <Share v={g.rate} tone={g.bought >= g.expected ? "good" : "act"} />
+                  <div className="text-[12px] text-muted">{g.bought} of {g.base_outlets} bought · <span className={clsx("font-semibold", g.overdue ? "t-act" : "t-good")}>{g.overdue} overdue</span> · {kesN(g.not_bought_sales)} at stake</div>
+                  <Share v={g.rate} tone={g.bought >= g.expected ? "accent" : "act"} mark={g.base_outlets ? g.expected / g.base_outlets : null} />
                 </div>
-                <span className={clsx("num shrink-0 text-[20px] font-semibold", g.bought >= g.expected ? "t-good" : "t-act")}>{pct(g.rate)}</span>
+                <span className={clsx("num shrink-0 text-[20px] font-semibold", g.bought >= g.expected ? "text-accent" : "t-act")}>{pct(g.rate)}</span>
                 <ChevronDown className={clsx("size-4 shrink-0 text-muted transition-transform", open && "rotate-180")} />
               </button>
             ) : <h2 className="px-1 text-[13px] font-semibold uppercase tracking-wide text-muted">{g.region} · most overdue first</h2>}

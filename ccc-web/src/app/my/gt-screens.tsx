@@ -7,11 +7,12 @@
  */
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { AlertTriangle, ArrowLeft, CalendarOff, ChevronRight, ClipboardList, Clock3, Combine, Gauge, GitCompareArrows, KeyRound, LayoutDashboard, Layers, ListChecks, LogOut, MapPinned, MessageCircle, MessageCircleQuestion, MessagesSquare, NotebookPen, Route as RouteIcon, Rows3, Settings as SettingsIcon, Store, Trophy, Upload, UserCog, Users as UsersIcon } from "lucide-react";
 import { ThemeSwitch } from "@/components/theme-switch";
-import { api, type MyData, type MyRep, type MyRoadData, type MyRouteData, type MyRouteOutlet, type User } from "@/lib/api";
+import { api, type MyData, type MyLapsedOutlet, type MyRep, type MyUnvisitedOutlet, type MyRoadData, type MyRouteData, type MyRouteOutlet, type User } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import {
   agg, dec, figOf, firstName, initials, kes, kesN, pct, ratio, toneOf, when,
   type Period, type Rank, type Tone,
@@ -97,6 +98,13 @@ function activeDayGroup(rs: MyRep[], d: MyData) {
   const perDay = days ? worked.reduce((n, r) => n + r.orders, 0) / days : null;
   return { aim, value: perDay, target: aim, perDay };
 }
+/** Expected coverage: different outlets visited a day against `targets.coverage_day` (25). Week / month: average per day worked. */
+function coverageDay(r: MyRep, d: MyData) {
+  const aim = d.targets.coverage_day ?? 25;
+  const v = r.unique_visits ?? null;
+  const value = v == null || !r.days_worked ? null : d.period === "day" ? v : v / r.days_worked;
+  return { aim, value, fill: value == null ? null : value / aim };
+}
 const one = (v: number | null) => (v == null ? "—" : (Math.floor(v * 10) / 10).toFixed(1).replace(/\.0$/, ""));
 const activeLabel = (d: MyData) => (d.period === "day" ? `Active customers ${when(d.period)}` : `Active customers a day · ${d.period === "week" ? "this week" : "this month"}`);
 
@@ -109,10 +117,12 @@ export function DsrHome({ r, d, period, setPeriod, user, onRoute, periods }: {
   const t = d.targets;
   const f = figOf(r);
   const act = activeDay(r, d);
+  const cov = coverageDay(r, d);
   const w = when(d.period);
   const strike = r.active.universe ? r.active.last30 / r.active.universe : null;
   const kpis: { label: string; value: string; sub: string; t: Tone }[] = [
-    { label: "Route adherence", value: pct(r.adherence), sub: `${r.on_plan} of ${r.planned} planned · target ${pct(t.adherence)}`, t: tone(r.adherence, t.adherence) },
+    { label: "Expected coverage", value: cov.value == null ? "—" : d.period === "day" ? num(cov.value) : one(cov.value), sub: `outlets visited${d.period === "day" ? "" : " a day"} · target ${cov.aim}`, t: tone(cov.value, cov.aim) },
+    { label: "Route adherence", value: pct(r.adherence), sub: `${r.on_plan} of ${r.planned} ${r.adherence_active ? "active " : ""}outlets on the day's route visited · target ${pct(t.adherence)}`, t: tone(r.adherence, t.adherence) },
     { label: "Productivity", value: pct(r.productivity), sub: `${r.buying} of ${r.visits} visits ordered · target ${pct(t.productivity)}`, t: tone(r.productivity, t.productivity) },
     { label: "LPPC", value: dec(r.lppc), sub: `lines per order · target ${t.lppc}`, t: tone(r.lppc, t.lppc) },
     d.period === "month"
@@ -234,7 +244,9 @@ export function RouteView({ rep, onBack }: { rep: string | null; onBack?: () => 
         <Segmented<RouteTab> label="Outlets" value={tab} onChange={setTab}
           items={[["all", `All · ${n("all")}`], ["to_visit", `To visit · ${n("to_visit")}`], ["ordered", `Ordered · ${n("ordered")}`], ["off_plan", `Off-plan · ${n("off_plan")}`]]} />
         <p className="text-[12px] text-muted">
-          Adherence = planned outlets visited ÷ planned outlets. Off-plan visits don&apos;t count.
+          {r.active
+            ? <>Adherence = active outlets on today&apos;s plan visited ÷ active outlets planned ({r.active.visited} of {r.active.planned}). Active = bought since {r.active.since_label}.{r.active.lapsed > 0 && <> {r.active.lapsed} planned outlet{r.active.lapsed === 1 ? "" : "s"} with no order since then {r.active.lapsed === 1 ? "is" : "are"} left out: confirm them below.</>} Off-plan visits don&apos;t count.</>
+            : <>Adherence = planned outlets visited ÷ planned outlets. Off-plan visits don&apos;t count.</>}
           {r.counts.no_order_visits > 0 && <> {r.counts.no_order_visits === 1 ? "1 visit without an order isn't" : `${r.counts.no_order_visits} visits without an order aren't`} listed by name.</>}
         </p>
         {r.has_todo_list && (r.counts.to_visit_listed ?? 0) > r.counts.to_visit && (
@@ -261,9 +273,74 @@ export function RouteView({ rep, onBack }: { rep: string | null; onBack?: () => 
           ))}
           {!rows.length && <p className="rounded-[14px] border border-line bg-panel px-4 py-6 text-center text-[13.5px] text-muted">Nothing here yet.</p>}
         </div>
-        <p className="px-1 pb-2 text-[11.5px] text-muted">View only: check in and record skips in the SFA app as usual.</p>
+        <LapsedPanel rep={rep} />
+        <p className="px-1 pb-2 text-[11.5px] text-muted">Check in and record skips in the SFA app as usual. Here you only confirm outlets that haven&apos;t bought lately.</p>
       </div>
     </div>
+  );
+}
+
+/**
+ * Outlets on the rep's route plan with no order since the 1st of two months back. They're left out of adherence until
+ * the rep confirms them: still trading (counts again for 60 days) or closed / moved (stays out, for the route clean-up).
+ */
+function LapsedPanel({ rep }: { rep: string | null }) {
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["my-lapsed", rep ?? "me"], queryFn: () => api.myLapsed(rep), staleTime: 5 * 60_000 });
+  const [show, setShow] = useState<"todo" | "done">("todo");
+  const [all, setAll] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const d = q.data;
+  if (!d?.available || !d.lapsed) return null;
+  const canEdit = user?.role !== "viewer";
+  const list = d.outlets.filter((o) => (show === "todo" ? !o.check : !!o.check));
+  const answer = async (o: MyLapsedOutlet, status: "active" | "closed" | "clear") => {
+    setBusy(o.shop_id); setErr(null);
+    try {
+      await api.checkOutlet(o.shop_id, status, rep);
+      await qc.invalidateQueries({ queryKey: ["my-lapsed"] });
+      qc.invalidateQueries({ queryKey: ["my-route"] });
+      qc.invalidateQueries({ queryKey: ["my"] });
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
+  };
+  const lastOrder = (o: MyLapsedOutlet) => (o.last_order ? `Last order ${new Date(`${o.last_order}T00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : `No order on record since ${d.since_label ?? "October"}`);
+  return (
+    <Panel className="flex flex-col">
+      <h2 className="px-3.5 pt-3.5 text-[15px] font-semibold">Confirm these outlets · {d.to_confirm}</h2>
+      <p className="px-3.5 pb-2.5 text-[12px] text-muted">
+        On {rep ? "this rep's" : "your"} route plan, no order since {d.since_label}: {d.lapsed} of {d.on_route} outlets. They don&apos;t count in adherence until confirmed.
+        {canEdit ? " Still trading counts again for 60 days; closed stays out and goes on the route clean-up list." : ""}
+      </p>
+      <div className="px-3.5 pb-3"><Segmented label="Lapsed outlets" value={show} onChange={(v) => { setShow(v); setAll(false); }} items={[["todo", `To confirm · ${d.to_confirm}`], ["done", `Answered · ${(d.lapsed ?? 0) - (d.to_confirm ?? 0)}`]]} /></div>
+      {err && <p className="mx-3.5 mb-2 rounded-lg bg-act-bg px-3 py-2 text-[12.5px] text-act">{err}</p>}
+      {!list.length && <p className="border-t border-line px-3.5 py-3 text-[13px] text-muted">{show === "todo" ? "All answered. 👏" : "None answered yet."}</p>}
+      {(all ? list : list.slice(0, 10)).map((o) => (
+        <div key={o.shop_id} className="flex flex-col gap-2 border-t border-line px-3.5 py-2.5">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="truncate text-[14px] font-semibold">{o.shop}</span>
+            <span className="truncate text-[12px] text-muted">{o.routes.join(" · ") || "Route not named"}{o.days.length ? ` · ${o.days.join(", ")}` : ""}</span>
+            <span className="text-[12px] text-muted">{lastOrder(o)}{o.check ? ` · ${o.check.status === "active" ? "Still trading" : "Closed / moved"}${o.check.by ? `, ${o.check.by}` : ""} ${o.check.at}` : ""}</span>
+          </div>
+          {canEdit && (
+            <div className="grid grid-cols-2 gap-2">
+              {o.check ? (
+                <button type="button" disabled={busy === o.shop_id} onClick={() => answer(o, "clear")} className="col-span-2 min-h-10 rounded-lg border border-line text-[13px] font-semibold text-muted">Undo</button>
+              ) : (<>
+                <button type="button" disabled={busy === o.shop_id} onClick={() => answer(o, "active")} className="min-h-10 rounded-lg bg-good-bg text-[13px] font-semibold text-good">Still trading</button>
+                <button type="button" disabled={busy === o.shop_id} onClick={() => answer(o, "closed")} className="min-h-10 rounded-lg bg-act-bg text-[13px] font-semibold text-act">Closed / moved</button>
+              </>)}
+            </div>
+          )}
+        </div>
+      ))}
+      {list.length > 10 && (
+        <button type="button" onClick={() => setAll(!all)} className="flex items-center justify-center gap-1.5 border-t border-line px-3.5 py-3 text-[13.5px] font-semibold text-accent">
+          {all ? "Show fewer" : `Show all ${list.length} outlets`}<ChevronRight className={clsx("size-4 transition", all ? "-rotate-90" : "rotate-90")} />
+        </button>
+      )}
+    </Panel>
   );
 }
 
@@ -275,6 +352,39 @@ const SORTS: [SortKey, string][] = [["adh", "Adherence"], ["prod", "Productivity
 function sortVal(r: MyRep, k: SortKey, d: MyData) {
   if (r.days_worked === 0) return -1;
   return k === "adh" ? r.adherence ?? -1 : k === "prod" ? r.productivity ?? -1 : k === "lppc" ? r.lppc ?? -1 : k === "act" ? activeDay(r, d).fill ?? -1 : ratio(r.sales, r.target) ?? -1;
+}
+
+/** Coverage for a group: today, different outlets visited per rep who's out; otherwise per rep-day worked. */
+function coverageGroup(rs: MyRep[], d: MyData) {
+  const aim = d.targets.coverage_day ?? 25;
+  const worked = rs.filter((r) => r.days_worked > 0);
+  const n = d.period === "day" ? worked.length : worked.reduce((x, r) => x + r.days_worked, 0);
+  const perDay = n ? worked.reduce((x, r) => x + (r.unique_visits ?? 0), 0) / n : null;
+  return { aim, perDay };
+}
+
+/** "Lapsed · 67+ days": days since the outlet's last order, "+" when none is on record (counted from when history starts). */
+export const lapsedTag = (o: MyUnvisitedOutlet) => (o.lapsed_days == null ? "Lapsed" : `Lapsed · ${o.lapsed_days}${o.lapsed_plus ? "+" : ""} days`);
+
+/** Outlets on the plan that haven't bought lately: not counted as unvisited, listed apart (folded) with days lapsed. */
+export function LapsedBlock({ items, since }: { items: MyUnvisitedOutlet[]; since?: string | null }) {
+  const [open, setOpen] = useState(false);
+  if (!items.length) return null;
+  const sinceLabel = since ? new Date(`${since}T00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null;
+  return (
+    <div className="border-t border-line">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left">
+        <span className="min-w-0"><span className="block text-[13.5px] font-semibold">Lapsed · {items.length}</span><span className="block text-[11.5px] text-muted">On the plan, no order since {sinceLabel ?? "two months back"}: not counted as unvisited. Confirm them on the route screen.</span></span>
+        <ChevronRight className={clsx("size-4 shrink-0 text-muted transition", open ? "-rotate-90" : "rotate-90")} />
+      </button>
+      {open && items.map((o) => (
+        <div key={o.shop_id} className="flex items-center justify-between gap-2.5 border-t border-line px-3.5 py-2.5">
+          <span className="flex min-w-0 flex-col gap-0.5"><span className="truncate text-[13.5px] font-medium">{o.shop}</span>{o.route && <span className="truncate text-[12px] text-muted">{o.route}</span>}</span>
+          <span className="shrink-0 rounded-lg bg-panel-2 px-2 py-[3px] text-[11.5px] font-semibold text-muted">{lapsedTag(o)}</span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function Metric({ v, l, t }: { v: string; l: string; t: Tone }) {
@@ -331,17 +441,19 @@ export function TeamView({ title, kicker, reps, d, onRep, alertNote, periods, pe
       <div className="flex flex-col gap-2">
         {shown.map((r) => {
           const act = activeDay(r, d);
+          const cov = coverageDay(r, d);
           return (
             <button key={r.key} type="button" onClick={() => onRep(r.key)} className="flex w-full flex-col gap-2.5 rounded-[14px] border border-line bg-panel px-3.5 py-3 text-left transition active:scale-[.99]">
               <span className="flex w-full items-start justify-between gap-2">
                 <span className="flex min-w-0 flex-col gap-0.5"><span className="truncate text-[14px] font-semibold">{r.rep}</span><span className="truncate text-[12px] text-muted">{r.routes_today?.[0] ?? r.subregion}</span></span>
                 <CheckinChip r={r} by={by} />
               </span>
-              <span className="grid w-full grid-cols-4 gap-1">
+              <span className="grid w-full grid-cols-3 gap-x-1 gap-y-2">
+                <Metric v={pct(cov.fill)} l="Coverage" t={tone(cov.value, cov.aim)} />
                 <Metric v={pct(r.adherence)} l="Adherence" t={tone(r.adherence, t.adherence)} />
+                <Metric v={act.value == null ? "—" : `${d.period === "day" ? act.value : one(act.value)}/${act.aim}`} l={d.period === "day" ? "Active" : "Active/day"} t={tone(act.value, act.aim)} />
                 <Metric v={pct(r.productivity)} l="Productivity" t={tone(r.productivity, t.productivity)} />
                 <Metric v={dec(r.lppc)} l="LPPC" t={tone(r.lppc, t.lppc)} />
-                <Metric v={act.value == null ? "—" : `${d.period === "day" ? act.value : one(act.value)}/${act.aim}`} l={d.period === "day" ? "Active" : "Active/day"} t={tone(act.value, act.aim)} />
               </span>
             </button>
           );
@@ -362,7 +474,7 @@ export function RegionsList({ title, kicker, reps, d, onRegion, alertNote, perio
   const groups = useMemo(() => {
     const m = new Map<string, MyRep[]>();
     reps.forEach((r) => m.set(r.region, [...(m.get(r.region) ?? []), r]));
-    return [...m.entries()].map(([name, rs]) => ({ name, a: agg(rs), out: rs.filter((r) => r.first_checkin).length, act: activeDayGroup(rs, d) }))
+    return [...m.entries()].map(([name, rs]) => ({ name, a: agg(rs), out: rs.filter((r) => r.first_checkin).length, act: activeDayGroup(rs, d), cov: coverageGroup(rs, d) }))
       .sort((x, y) => (x.a.adherence ?? -1) - (y.a.adherence ?? -1));
   }, [reps, d]);
   const out = reps.filter((r) => r.first_checkin).length;
@@ -380,14 +492,15 @@ export function RegionsList({ title, kicker, reps, d, onRegion, alertNote, perio
       {alertNote}
       <div className="flex items-baseline justify-between"><h2 className="text-[15px] font-semibold">Regions · lowest adherence first</h2><span className="text-[12px] text-muted">{groups.length}</span></div>
       <div className="flex flex-col gap-2">
-        {groups.map(({ name, a: g, out: o, act }) => (
+        {groups.map(({ name, a: g, out: o, act, cov }) => (
           <button key={name} type="button" onClick={() => onRegion(name)} className="flex w-full flex-col gap-2.5 rounded-[14px] border border-line bg-panel px-3.5 py-3 text-left transition active:scale-[.99]">
             <span className="flex w-full items-baseline justify-between gap-2"><span className="truncate text-[14px] font-semibold">{name}</span><span className="shrink-0 text-[12px] text-muted">{o} of {g.reps} in</span></span>
-            <span className="grid w-full grid-cols-4 gap-1">
+            <span className="grid w-full grid-cols-3 gap-x-1 gap-y-2">
+              <Metric v={pct(cov.perDay == null ? null : cov.perDay / cov.aim)} l="Coverage" t={tone(cov.perDay, cov.aim)} />
               <Metric v={pct(g.adherence)} l="Adherence" t={tone(g.adherence, t.adherence)} />
+              <Metric v={act.perDay == null ? "—" : `${one(act.perDay)}/${act.aim}`} l="Active/rep" t={tone(act.perDay, act.aim)} />
               <Metric v={pct(g.productivity)} l="Productivity" t={tone(g.productivity, t.productivity)} />
               <Metric v={dec(g.lppc)} l="LPPC" t={tone(g.lppc, t.lppc)} />
-              <Metric v={act.perDay == null ? "—" : `${one(act.perDay)}/${act.aim}`} l="Active/day" t={tone(act.perDay, act.aim)} />
             </span>
           </button>
         ))}
@@ -400,17 +513,22 @@ export function RegionsList({ title, kicker, reps, d, onRegion, alertNote, perio
 
 export function RepDetail({ r, d, rank, onBack, onRoute }: { r: MyRep; d: MyData; rank: Rank; onBack: () => void; onRoute: () => void }) {
   const t = d.targets;
-  const missed = useQuery({ queryKey: ["my-unvisited", "week"], queryFn: () => api.myUnvisited("week"), staleTime: 60_000 });
+  const [mp, setMp] = useState<"day" | "week" | "month">("week");
+  const missed = useQuery({ queryKey: ["my-unvisited", mp], queryFn: () => api.myUnvisited(mp), staleTime: 60_000 });
   const [showAll, setShowAll] = useState(false);
   const raw = missed.data?.available ? missed.data.regions.flatMap((g) => g.reps).find((x) => x.key === r.key) : undefined;
-  // the latest day isn't over, so its outlets aren't "missed" yet
-  const outlets = (raw?.outlets ?? []).map((o) => ({ ...o, dates: o.dates.filter((x) => x.day !== d.day) })).filter((o) => o.dates.length);
+  // Today: the planned outlets not visited yet. Week / month: the latest day isn't over, so its outlets aren't "missed" yet.
+  const outlets = mp === "day" ? (raw?.outlets ?? [])
+    : (raw?.outlets ?? []).map((o) => ({ ...o, dates: o.dates.filter((x) => x.day !== d.day) })).filter((o) => o.dates.length);
+  const missWhen = mp === "day" ? "today" : mp === "week" ? "this week" : "this month";
   const mine = raw ? { ...raw, outlets, distinct: outlets.length } : undefined;
   const act = activeDay(r, d);
+  const cov = coverageDay(r, d);
   const f = figOf(r);
   const rows: { label: string; value: string; target: string; fill: number | null; t: Tone }[] = [
+    { label: d.period === "day" ? "Expected coverage (outlets visited)" : "Expected coverage (outlets visited a day)", value: cov.value == null ? "—" : d.period === "day" ? num(cov.value) : one(cov.value), target: String(cov.aim), fill: cov.fill, t: tone(cov.value, cov.aim) },
     { label: d.period === "day" ? "Active customers" : "Active customers a day", value: act.value == null ? "—" : d.period === "day" ? num(act.value) : one(act.value), target: String(act.aim), fill: act.fill, t: tone(act.value, act.aim) },
-    { label: "Route adherence", value: pct(r.adherence), target: pct(t.adherence), fill: r.adherence != null ? r.adherence / t.adherence : null, t: tone(r.adherence, t.adherence) },
+    { label: r.adherence_active ? `Route adherence · ${r.on_plan} of ${r.planned} on the route` : "Route adherence", value: pct(r.adherence), target: pct(t.adherence), fill: r.adherence != null ? r.adherence / t.adherence : null, t: tone(r.adherence, t.adherence) },
     { label: "Productivity", value: pct(r.productivity), target: pct(t.productivity), fill: r.productivity != null ? r.productivity / t.productivity : null, t: tone(r.productivity, t.productivity) },
     { label: "LPPC", value: dec(r.lppc), target: String(t.lppc), fill: r.lppc != null ? r.lppc / t.lppc : null, t: tone(r.lppc, t.lppc) },
     { label: "Sales", value: kesN(f.sales), target: f.target ? kesN(f.target) : "—", fill: f.achievement, t: tone(f.achievement, f.target ? 1 : null) },
@@ -454,14 +572,15 @@ export function RepDetail({ r, d, rank, onBack, onRoute }: { r: MyRep; d: MyData
           </div>
         </Panel>
         <Panel className="flex flex-col">
-          <h2 className="px-3.5 pb-2 pt-3.5 text-[15px] font-semibold">Planned outlets missed this week{mine ? ` · ${mine.distinct}` : ""}<span className="block text-[12px] font-normal text-muted">Before today · today's outlets are on the route</span></h2>
+          <h2 className="px-3.5 pb-2 pt-3.5 text-[15px] font-semibold">{mp === "day" ? "Planned outlets not visited yet" : `Planned outlets missed ${missWhen}`}{mine ? ` · ${mine.distinct}` : ""}<span className="block text-[12px] font-normal text-muted">{mp === "day" ? "On today's route, no visit yet" : "Before today · today's outlets are under Today"}</span></h2>
+          <div className="px-3.5 pb-3"><Segmented label="Missed outlets period" value={mp} onChange={(v) => { setMp(v); setShowAll(false); }} items={[["day", "Today"], ["week", "This week"], ["month", "This month"]]} /></div>
           {missed.isLoading ? <div className="mx-3.5 mb-3.5 h-16 animate-pulse rounded-xl bg-line" />
             : !missed.data?.available ? <p className="border-t border-line px-3.5 py-3 text-[12.5px] text-muted">Comes from the live SFA sync, which isn&apos;t connected here.</p>
-              : !mine || !mine.outlets.length ? <p className="border-t border-line px-3.5 py-3 text-[13px] text-good">No planned outlets missed this week.</p>
+              : !mine || !mine.outlets.length ? <p className="border-t border-line px-3.5 py-3 text-[13px] text-good">{mp === "day" ? "Every planned outlet today is visited." : `No planned outlets missed ${missWhen}.`}</p>
                 : (showAll ? mine.outlets : mine.outlets.slice(0, 12)).map((o) => (
                   <div key={o.shop_id} className="flex items-center justify-between gap-2.5 border-t border-line px-3.5 py-2.5">
                     <span className="flex min-w-0 flex-col gap-0.5"><span className="truncate text-[14px] font-semibold">{o.shop || `Outlet #${o.shop_id}`}</span>{o.route && <span className="truncate text-[12px] text-muted">{o.route}</span>}<span className="text-[12px] text-muted">{o.dates.map((x) => x.label).join(", ")}</span></span>
-                    <span className="shrink-0 text-right text-[12px] font-semibold text-watch">{o.dates.length > 1 ? `Missed ${o.dates.length}×` : "Not visited"}</span>
+                    <span className="shrink-0 text-right text-[12px] font-semibold text-watch">{mp === "day" ? "Not yet" : o.dates.length > 1 ? `Missed ${o.dates.length}×` : "Not visited"}</span>
                   </div>
                 ))}
           {mine && mine.outlets.length > 12 && (
@@ -471,6 +590,7 @@ export function RepDetail({ r, d, rank, onBack, onRoute }: { r: MyRep; d: MyData
               <ChevronRight className={clsx("size-4 transition", showAll ? "-rotate-90" : "rotate-90")} />
             </button>
           )}
+          {missed.data?.available && raw?.lapsed?.length ? <LapsedBlock items={raw.lapsed} since={missed.data.active_since} /> : null}
         </Panel>
       </div>
     </div>
@@ -501,12 +621,13 @@ function GoalRow({ name, sub, last, goal, perMonth, current, pace }: { name: str
   );
 }
 
-/** A rep's, ASM's or RSM's own Road to 30K: their goal (shared out of the region goal), their reps, then Kenya. */
+/** A rep's, ASM's or RSM's own Road to 30K: their goal (outlets served × the growth factor), their reps, then Kenya. */
 function ScopedRoad({ r }: { r: MyRoadData }) {
   const s = r.scope!;
   if (s.level === "national") return null;
-  const lastLabel = r.last_full_label ?? r.month_label;
-  const monthName = r.last_full_label?.split(" ")[0] ?? r.month_label;
+  // the baseline: unique outlets that bought in the baseline months (Oct–Nov 2026 to start)
+  const lastLabel = r.baseline_label ?? r.last_full_label ?? r.month_label;
+  const monthName = lastLabel;
   const mine = s.level === "rep" ? s.rep : null;
   const total = s.level === "rep" ? (mine ? { last: mine.last, current: mine.current, goal: mine.goal, share: mine.share, per_month: mine.per_month } : null) : s;
   const regionNoGoal = s.level === "rep" ? s.context && !s.context.goal : !s.goal;
@@ -518,7 +639,7 @@ function ScopedRoad({ r }: { r: MyRoadData }) {
         <Panel className="p-4 text-[13.5px] text-muted">Your account isn&apos;t linked to a rep with orders yet, so there&apos;s no goal to show.</Panel>
       ) : total && (
         <BlueCard>
-          <span className="text-[13px] text-[#CFE1F7]">{s.level === "rep" ? "Outlets you served" : "Outlets served"} in {lastLabel}</span>
+          <span className="text-[13px] text-[#CFE1F7]">{s.level === "rep" ? "Unique outlets you served" : "Unique outlets served"}, {lastLabel}</span>
           <div className="flex items-baseline gap-2"><span className="num text-[32px] font-bold tracking-tight">{num(total.last)}</span><span className="text-[14px] text-[#CFE1F7]">{total.goal ? `of ${num(total.goal)} goal` : "· no goal set yet"}</span></div>
           {total.goal ? <>
             <WhiteBar value={total.share} />
@@ -528,7 +649,7 @@ function ScopedRoad({ r }: { r: MyRoadData }) {
           <span className="text-[12px] text-[#CFE1F7]">{r.month_label} so far: {num(total.current)}</span>
         </BlueCard>
       )}
-      {regionNoGoal && <Callout>No goal is set for {s.level === "rep" ? mine?.region : "your region"} yet. Admins set each region&apos;s goal in Settings; it&apos;s then shared out to reps by the outlets they serve.</Callout>}
+      {regionNoGoal && <Callout>No goal yet: {s.level === "rep" ? "you" : "these reps"} had no outlets served in {lastLabel}. A goal starts from the outlets served, so it appears after a full month of orders.</Callout>}
       {s.level === "rep" && s.context && (
         <Panel className="flex flex-col"><h2 className="px-3.5 pb-2 pt-3.5 text-[15px] font-semibold">{s.context.title}</h2>
           <GoalRow name="Whole region" last={s.context.last} goal={s.context.goal} perMonth={s.context.per_month} current={s.context.current} pace={r.share} />
@@ -546,10 +667,10 @@ function ScopedRoad({ r }: { r: MyRoadData }) {
         </Panel>
       )}
       <Panel className="flex items-center justify-between gap-3 p-3.5">
-        <span className="min-w-0"><span className="block text-[13px] font-semibold">Kenya · {r.title}</span><span className="block text-[12px] text-muted">{num(r.last_full)} of {num(r.goal)} in {monthName} · goal {r.goal_label}</span></span>
+        <span className="min-w-0"><span className="block text-[13px] font-semibold">Kenya · {r.title}</span><span className="block text-[12px] text-muted">{num(r.baseline ?? r.last_full)} of {num(r.goal)} unique, {monthName} · goal {r.goal_label}</span></span>
         <span className="num shrink-0 text-[20px] font-bold text-accent">{pct(r.share)}</span>
       </Panel>
-      <p className="px-1 text-[11.5px] text-muted">Your goal is your region&apos;s goal shared out by the outlets each rep served in {monthName}, so reps&apos; goals add up to the region&apos;s. An outlet counts once a month if it bought at least once.</p>
+      <p className="px-1 text-[11.5px] text-muted">Each rep&apos;s goal starts from the unique outlets they served in {monthName} × the growth factor, never more than their routes hold and never below the minimum. A region&apos;s goal is its reps added up. An outlet counts once however often it bought.</p>
     </div>
   );
 }
@@ -563,12 +684,12 @@ function Road({ r }: { r: MyRoadData }) {
     <div className="flex flex-col gap-3.5">
       <div><div className="text-[13px] text-muted">GT · outlets served per month through distributors</div><h1 className="text-[20px] font-bold leading-tight">{r.title}</h1></div>
       <BlueCard>
-        <span className="text-[13px] text-[#CFE1F7]">Served in {r.last_full_label ?? r.month_label}</span>
-        <div className="flex items-baseline gap-2"><span className="num text-[32px] font-bold tracking-tight">{num(r.last_full)}</span><span className="text-[14px] text-[#CFE1F7]">of {num(r.goal)} goal</span></div>
+        <span className="text-[13px] text-[#CFE1F7]">Unique outlets that bought, {r.baseline_label ?? r.last_full_label ?? r.month_label}</span>
+        <div className="flex items-baseline gap-2"><span className="num text-[32px] font-bold tracking-tight">{num(r.baseline ?? r.last_full)}</span><span className="text-[14px] text-[#CFE1F7]">of {num(r.goal)} goal</span></div>
         <WhiteBar value={r.share} />
         <div className="flex justify-between text-[12px] text-[#CFE1F7]"><span>{pct(r.share)} of the way</span><span>Goal: {r.goal_label}</span></div>
         <div className="rounded-[10px] bg-white/[.14] px-2.5 py-2 text-[13px]"><b>+{num(r.per_month)} outlets every month</b> keeps us on track</div>
-        {r.last_full_month && <span className="text-[12px] text-[#CFE1F7]">{r.month_label} so far: {num(r.current)}</span>}
+        <span className="text-[12px] text-[#CFE1F7]">{r.last_full_label ? `${r.last_full_label}: ${num(r.last_full)} · ` : ""}{r.month_label} so far: {num(r.current)}</span>
       </BlueCard>
       <Panel className="flex flex-col gap-3 p-3.5">
         <div className="flex items-baseline justify-between gap-2">
@@ -600,18 +721,45 @@ function Road({ r }: { r: MyRoadData }) {
         ))}
       </Panel>
       <Panel className="flex flex-col">
-        <h2 className="px-3.5 pb-2 pt-3.5 text-[15px] font-semibold">By region · {r.last_full_label?.split(" ")[0] ?? r.month_label}</h2>
-        {r.regions.map((g) => {
-          const p = g.goal ? g.last / g.goal : null;
-          return (
-            <div key={g.region} className="flex flex-col gap-1 border-t border-line px-3.5 py-2.5">
-              <div className="flex justify-between gap-2 text-[13px]"><span className="truncate font-semibold">{g.region}</span><span className="shrink-0"><b>{num(g.last)}</b><span className="text-muted"> · {g.goal ? `goal ${num(g.goal)}` : "no goal set"}</span></span></div>
-              {g.goal ? <Bar value={p} t={p != null && p >= r.share ? "none" : "watch"} /> : null}
-            </div>
-          );
-        })}
+        <h2 className="px-3.5 pt-3.5 text-[15px] font-semibold">By region · {r.baseline_label ?? r.last_full_label ?? r.month_label}</h2>
+        <p className="px-3.5 pb-2 text-[12px] text-muted">Each rep&apos;s goal is their unique outlets served × {r.growth ? <b>{r.growth.toFixed(2)}</b> : "the growth factor"}, but never more than their routes hold{r.route_stretch ? ` (+${Math.round(r.route_stretch * 100)}% for outlets added to them)` : ""}{r.rep_min ? `, never below ${num(r.rep_min)}` : ""}{r.rep_max ? ` and never above ${num(r.rep_max)}` : ""}. What one rep can&apos;t take goes to others in the region first. What reps can&apos;t hold is the region&apos;s share for new routes &amp; DSRs. Tap a region for its reps.</p>
+        {r.reps_goal != null && r.new_routes != null && (
+          <div className="mx-3.5 mb-2.5 grid grid-cols-2 gap-2 text-[12px]">
+            <div className="rounded-xl bg-panel-2 px-3 py-2"><b className="num block text-[17px]">{num(r.reps_goal)}</b>current reps, on their routes</div>
+            <div className="rounded-xl bg-watch-bg px-3 py-2 text-watch"><b className="num block text-[17px]">{num(r.new_routes)}</b>from new routes &amp; DSRs{r.new_reps ? ` · ~${r.new_reps} DSRs` : ""}</div>
+          </div>
+        )}
+        {r.regions.map((g) => <RoadRegionRow key={g.region} g={g} share={r.share} />)}
       </Panel>
-      <p className="px-1 text-[11.5px] text-muted">An outlet counts once a month if it bought at least once. Goals are set by admins in Settings.{r.history_from ? ` Order history from ${new Date(`${r.history_from}-01T00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" })}.` : ""}</p>
+      <p className="px-1 text-[11.5px] text-muted">An outlet counts once a month if it bought at least once. The national goal and any region's growth factor are set by admins in Settings.{r.history_from ? ` Order history from ${new Date(`${r.history_from}-01T00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" })}.` : ""}</p>
+    </div>
+  );
+}
+
+function RoadRegionRow({ g, share }: { g: MyRoadData["regions"][number]; share: number }) {
+  const [open, setOpen] = useState(false);
+  const p = g.goal ? g.last / g.goal : null;
+  const reps = g.reps ?? [];
+  return (
+    <div className="border-t border-line">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} disabled={!reps.length} className="flex w-full flex-col gap-1 px-3.5 py-2.5 text-left">
+        <div className="flex w-full items-center justify-between gap-2 text-[13px]">
+          <span className="min-w-0 truncate font-semibold">{g.region}{g.custom && g.factor ? <span className="ml-1.5 text-[11px] font-normal text-muted">×{g.factor.toFixed(2)}</span> : null}</span>
+          <span className="flex shrink-0 items-center gap-1.5"><b>{num(g.last)}</b><span className="text-muted">· {g.goal ? `goal ${num(g.goal)}` : "no goal yet"}</span>{reps.length ? <ChevronRight className={clsx("size-4 text-muted transition", open ? "-rotate-90" : "rotate-90")} /> : null}</span>
+        </div>
+        {g.goal ? <Bar value={p} t={p != null && p >= share ? "none" : "watch"} /> : null}
+        {g.goal && g.reps_goal != null ? <span className="text-[11.5px] text-muted">Reps {num(g.reps_goal)} on their routes · <span className={g.new_routes ? "t-watch" : ""}>{num(g.new_routes ?? 0)} from new routes</span></span> : null}
+      </button>
+      {open && (
+        <ul className="mx-3.5 mb-3 divide-y divide-line rounded-xl bg-panel-2">
+          {reps.map((x) => (
+            <li key={x.key} className="flex items-center justify-between gap-2 px-3 py-2">
+              <span className="flex min-w-0 flex-col"><span className="truncate text-[13.5px] font-semibold">{x.rep}</span><span className="truncate text-[11.5px] text-muted">{x.subregion} · {num(x.last)} unique · {x.route != null ? `${num(x.route)} on routes` : "no route plan"}{x.per_month ? ` · +${num(x.per_month)} a month` : ""}</span>{x.floored && <span className="t-watch text-[11.5px]">Raised to the {num(x.goal ?? 0)} minimum: add outlets to their routes</span>}{x.at_max && <span className="text-[11.5px] text-accent">At the {num(x.goal ?? 0)} maximum</span>}</span>
+              <span className="shrink-0 text-right text-[13px]">{x.goal ? <><b>{num(x.goal)}</b><span className="block text-[11px] text-muted">goal</span></> : <span className="text-[12px] text-muted">new · no goal yet</span>}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

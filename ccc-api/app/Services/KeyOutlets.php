@@ -490,7 +490,7 @@ class KeyOutlets
         foreach (DB::table('order_lines')->whereBetween('data_date', [$baseFrom, $baseTo])->whereIn('subregion', $subs)->whereNotIn('rep_key', $keys)
             ->groupBy('rep_key')->selectRaw('rep_key, max(rep) rep, max(subregion) sub')->get() as $x) {
             $inactive[$x->rep_key] = true;
-            $repSub[$x->rep_key] ??= ['sub' => $x->sub, 'rep' => trim(preg_replace('/\s*-\s*\d+$/', '', $x->rep))];
+            $repSub[$x->rep_key] ??= ['sub' => AppSettings::subregionOf(AppSettings::load(), (string) $x->rep_key, (string) $x->sub), 'rep' => trim(preg_replace('/\s*-\s*\d+$/', '', $x->rep))];
         }
         $keys = array_merge($keys, array_keys($inactive));
         // last month, per rep and outlet, for the reps in this area
@@ -535,6 +535,9 @@ class KeyOutlets
         }
         $into = $out['days_into_month'];
         $monthDays = $out['days_in_month'];
+        // an order cycle is a window, not a date: an outlet counts as overdue only this many days after its usual day
+        $grace = max(0, (int) (AppSettings::load()['mygt']['order_grace'] ?? 3));
+        $out['grace'] = $grace;
         $lastAny = [];
         foreach (array_chunk(array_keys($ids), 800) as $chunk) {
             foreach (DB::table('order_lines')->whereIn('customer_id', $chunk)->where('data_date', '<=', $day)
@@ -580,12 +583,15 @@ class KeyOutlets
                 // Expected share bought by today = days gone ÷ N (capped at 1); the target is every outlet by month end.
                 $cycle = (int) max(1, min($monthDays, round($baseDays / max(1, $orderDays[$id] ?? 1))));
                 $dueBy = date('Y-m-d', strtotime($curFrom.' +'.($cycle - 1).' day'));
-                $status = $bought ? 'Bought' : ($into >= $cycle ? 'Overdue' : 'Due later');
-                $r['expected'] += min(1, $into / $cycle);
+                $dueTo = date('Y-m-d', strtotime($curFrom.' +'.(min($monthDays, $cycle + $grace) - 1).' day'));
+                $status = $bought ? 'Bought' : ($into > min($monthDays, $cycle + $grace) ? 'Overdue' : 'Due later');
+                // on track = at least as many bought as the outlets whose usual buying day has come by today (time gone vs rhythm).
+                // Overdue gets the grace window on top; pace doesn't.
+                $r['expected'] += $into >= $cycle ? 1 : 0;
                 $r['overdue'] += $status === 'Overdue' ? 1 : 0;
                 $r['due_later'] += $status === 'Due later' ? 1 : 0;
                 $r['overdue_sales'] += $status === 'Overdue' ? $b['v'] : 0;
-                $rows[] = ['rep_key' => $rk, 'cycle' => $cycle, 'due_by' => $dueBy, 'status' => $status, 'base_order_days' => $orderDays[$id] ?? 0, 'rep' => $r['rep'], 'subregion' => $r['subregion'], 'rank' => $rank, 'tier' => $tier, 'id' => (string) $id,
+                $rows[] = ['rep_key' => $rk, 'cycle' => $cycle, 'due_by' => $dueBy, 'due_to' => $dueTo, 'status' => $status, 'base_order_days' => $orderDays[$id] ?? 0, 'rep' => $r['rep'], 'subregion' => $r['subregion'], 'rank' => $rank, 'tier' => $tier, 'id' => (string) $id,
                     'outlet' => self::title($info[$id]['name'] ?? ''), 'segment' => self::title($info[$id]['ccat'] ?? '') ?: 'Unknown', 'location' => self::title($info[$id]['loc'] ?? ''),
                     'base_sales' => round($b['v'], 2), 'base_orders' => $b['o'], 'base_share' => $b['v'] / $tot, 'cum_share' => $cum / $tot,
                     'bought' => $bought, 'orders' => $c['o'] ?? 0, 'sales' => round($c['v'] ?? 0, 2), 'last_order' => $c['last'] ?? null, 'via' => $via,

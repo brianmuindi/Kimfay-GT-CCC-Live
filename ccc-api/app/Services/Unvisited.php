@@ -71,16 +71,52 @@ class Unvisited
             unset($rep, $o);
         }
 
+        // lapsed outlets (no order since the 1st of two months back, not confirmed trading) aren't "unvisited":
+        // they're counted apart, with how many days since their last order (or since order history starts)
+        $ids = [];
+        foreach ($g as $reps) {
+            foreach ($reps as $rep) {
+                foreach (array_keys($rep['outlets']) as $id) {
+                    $ids[(string) $id] = true;
+                }
+            }
+        }
+        $tagLapsed = ActiveRoute::available() && $ids;
+        $active = $tagLapsed ? ActiveRoute::activeShops(array_keys($ids), $day) : [];
+        $lastOrder = [];
+        if ($tagLapsed) {
+            foreach (array_chunk(array_keys(array_diff_key($ids, $active)), 800) as $chunk) {
+                foreach (DB::table('order_lines')->whereIn('customer_id', $chunk)->where('data_date', '<=', $day)->groupBy('customer_id')->selectRaw('customer_id, max(data_date) d')->get() as $o) {
+                    $lastOrder[(string) $o->customer_id] = $o->d;
+                }
+            }
+        }
+        $historyFrom = $tagLapsed ? (string) DB::table('order_lines')->min('data_date') : null;
+        $daysTo = fn (string $d) => (int) round((strtotime($day) - strtotime($d)) / 86400);
+
         $regions = [];
         foreach ($g as $region => $reps) {
             $list = [];
             foreach ($reps as $rep) {
-                $outlets = array_values($rep['outlets']);
-                usort($outlets, fn ($a, $b) => [count($b['dates']), $a['shop']] <=> [count($a['dates']), $b['shop']]);
-                $list[] = ['outlets' => $outlets, 'distinct' => count($outlets)] + $rep;
+                $open = [];
+                $lapsed = [];
+                foreach ($rep['outlets'] as $id => $o) {
+                    if ($tagLapsed && ! isset($active[(string) $id])) {
+                        $last = $lastOrder[(string) $id] ?? null;
+                        $lapsed[] = $o + ['lapsed' => true, 'last_order' => $last,
+                            'lapsed_days' => $last ? $daysTo($last) : ($historyFrom ? $daysTo($historyFrom) : null), 'lapsed_plus' => $last === null];
+                    } else {
+                        $open[] = $o + ['lapsed' => false];
+                    }
+                }
+                usort($open, fn ($a, $b) => [count($b['dates']), $a['shop']] <=> [count($a['dates']), $b['shop']]);
+                usort($lapsed, fn ($a, $b) => [$a['lapsed_days'] ?? 9999, $a['shop']] <=> [$b['lapsed_days'] ?? 9999, $b['shop']]);
+                $count = array_sum(array_map(fn ($o) => count($o['dates']), $open));
+                $list[] = ['outlets' => $open, 'distinct' => count($open), 'count' => $count, 'lapsed' => $lapsed, 'lapsed_count' => count($lapsed)] + $rep;
             }
             usort($list, fn ($a, $b) => [$b['distinct'], $b['count']] <=> [$a['distinct'], $a['count']]);
-            $regions[] = ['region' => $region, 'count' => array_sum(array_column($list, 'count')), 'distinct' => array_sum(array_column($list, 'distinct')), 'reps' => $list];
+            $regions[] = ['region' => $region, 'count' => array_sum(array_column($list, 'count')), 'distinct' => array_sum(array_column($list, 'distinct')),
+                'lapsed' => array_sum(array_column($list, 'lapsed_count')), 'reps' => $list];
         }
         usort($regions, fn ($a, $b) => [$b['distinct'], $b['count']] <=> [$a['distinct'], $a['count']]);
 
@@ -88,6 +124,7 @@ class Unvisited
             'available' => $available, 'period' => $period, 'from' => $from, 'to' => $day, 'is_today' => $day === date('Y-m-d'),
             'label' => match ($period) { 'week' => 'This week', 'month' => date('F', strtotime($day)), default => date('D j M', strtotime($day)) },
             'total' => array_sum(array_column($regions, 'count')), 'distinct' => array_sum(array_column($regions, 'distinct')),
+            'lapsed' => array_sum(array_column($regions, 'lapsed')), 'active_since' => $tagLapsed ? ActiveRoute::since($day) : null,
             'leave_days_left_out' => count($skipped), 'regions' => $regions,
         ];
     }

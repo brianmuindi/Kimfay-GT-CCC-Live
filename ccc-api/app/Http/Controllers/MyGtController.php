@@ -117,6 +117,67 @@ class MyGtController extends Controller
         return response()->json(DashboardCache::remember('myroute:'.md5($day.'|'.$key), fn () => \App\Services\MyRoute::build($s, $day, $key)));
     }
 
+    /** The rep a request is about: a DSR always themselves; a manager passes ?rep= (or rep in the body) within their area. */
+    private function repFor(Request $r, array $s): array
+    {
+        $u = $r->user();
+        if ($u->role === 'dsr') {
+            $key = (string) $u->rep_key;
+
+            return $key === '' ? [null, response()->json(['message' => 'Your account is not linked to a rep.'], 422)] : [$key, null];
+        }
+        $key = strtoupper(trim((string) ($r->input('rep') ?? $r->query('rep'))));
+        $sub = $key === '' ? null : DB::table('rep_snapshots')->where('rep_key', $key)->orderByDesc('snapshot_id')->value('subregion');
+        if ($sub === null || ! Scope::for($u, $s)->allows(AppSettings::subregionOf($s, $key, $sub))) {
+            return [null, response()->json(['message' => 'That rep is not in your area.'], 403)];
+        }
+
+        return [$key, null];
+    }
+
+    /** Outlets on a rep's route plan that haven't bought in the last two full months or this month: for the rep to confirm. */
+    public function lapsed(Request $r): JsonResponse
+    {
+        $s = AppSettings::load();
+        [$key, $err] = $this->repFor($r, $s);
+        if ($err) {
+            return $err;
+        }
+        $day = Metrics::availableDays()[0] ?? date('Y-m-d');
+
+        return response()->json(\App\Services\ActiveRoute::lapsed($key, $day));
+    }
+
+    /** A rep (or their manager) answers for a lapsed outlet: still trading, or closed / moved. Viewers can't. */
+    public function checkOutlet(Request $r, string $shop): JsonResponse
+    {
+        $u = $r->user();
+        if ($u->role === 'viewer') {
+            return response()->json(['message' => "View-only accounts can't change this."], 403);
+        }
+        $s = AppSettings::load();
+        [$key, $err] = $this->repFor($r, $s);
+        if ($err) {
+            return $err;
+        }
+        $v = $r->validate(['status' => 'required|in:active,closed,clear', 'note' => 'nullable|string|max:200']);
+        // only outlets on this rep's own route plan
+        if (! DB::table('route_outlets')->where('rep_key', $key)->where('shop_id', $shop)->exists()) {
+            return response()->json(['message' => "That outlet is not on this rep's routes."], 404);
+        }
+        if ($v['status'] === 'clear') {
+            DB::table('outlet_checks')->where('shop_id', $shop)->delete();
+        } else {
+            DB::table('outlet_checks')->updateOrInsert(['shop_id' => $shop], [
+                'rep_key' => $key, 'status' => $v['status'], 'note' => $v['note'] ?? null,
+                'checked_by' => $u->id, 'checked_by_name' => $u->name, 'checked_at' => now(),
+            ]);
+        }
+        DashboardCache::bump();
+
+        return response()->json(['ok' => true]);
+    }
+
     /** Road to 30K: outlets served per month against the goals set in Settings. Everyone sees the national picture. */
     public function road(Request $r): JsonResponse
     {
@@ -125,9 +186,46 @@ class MyGtController extends Controller
         $sig = md5($day.json_encode($s['mygt']['road'] ?? []));
         $national = DashboardCache::remember('road:'.$sig, fn () => \App\Services\Road::build($s, $day));
         // the person's own part: their goal from the region goals admins set, shared out by outlets served
-        $reps = DashboardCache::remember('roadreps:'.md5($day.($national['last_full_month'] ?? '')), fn () => \App\Services\Road::perRep($s, $day, $national['last_full_month'] ?? null));
+        $reps = DashboardCache::remember('roadreps:'.md5($day.($national['baseline_from'] ?? '').($national['baseline_to'] ?? '')), fn () => \App\Services\Road::perRep($s, $day, $national['last_full_month'] ?? null));
 
-        return response()->json($national + ['scope' => \App\Services\Road::scoped($s, $national, $reps, $r->user())]);
+        // rep-first goals: each region's goal is the sum of its reps' goals; national viewers can open a region to see its reps
+        $plan = \App\Services\Road::goals($s, $reps);
+        $months = max(1, (int) $national['months_left']);
+        $known = array_column($national['regions'], 'region');
+        foreach ($plan['regions'] as $name => $g) {
+            if (! in_array($name, $known, true)) {
+                $national['regions'][] = ['region' => $name, 'current' => 0, 'last' => 0, 'goal' => null];
+            }
+        }
+        foreach ($national['regions'] as &$g) {
+            $p = $plan['regions'][$g['region']] ?? null;
+            $g['goal'] = $p && $p['goal'] ? $p['goal'] : null;
+            $g['reps_goal'] = $p['reps_goal'] ?? null;
+            $g['new_routes'] = $p['new_routes'] ?? 0;
+            $g['route'] = $p['route'] ?? 0;
+            $g['factor'] = $p['factor'] ?? null;
+            $g['custom'] = $p['custom'] ?? false;
+            $g['reps_last'] = $p['last'] ?? 0;
+            $rs = array_values(array_filter($plan['reps'], fn ($x) => $x['region'] === $g['region']));
+            usort($rs, fn ($a, $b) => ($b['goal'] ?? -1) <=> ($a['goal'] ?? -1) ?: strcmp($a['rep'], $b['rep']));
+            $g['reps'] = array_map(fn ($x) => ['key' => $x['key'], 'rep' => $x['rep'], 'subregion' => $x['subregion'], 'last' => $x['last'], 'current' => $x['current'], 'goal' => $x['goal'],
+                'route' => $x['route'], 'cap' => $x['cap'], 'floored' => $x['floored'] ?? false, 'at_max' => $x['at_max'] ?? false,
+                'per_month' => $x['goal'] ? (int) ceil(max(0, $x['goal'] - $x['last']) / $months) : null], $rs);
+        }
+        unset($g);
+        usort($national['regions'], fn ($a, $b) => ($b['goal'] ?? 0) <=> ($a['goal'] ?? 0) ?: $b['last'] <=> $a['last']);
+
+        // the New routes & DSRs lever: what current reps can't hold on their routes, unless an admin typed their own estimate
+        foreach ($national['levers'] as &$l) {
+            if ($l['key'] === 'new_routes' && $l['value'] === null && $plan['new_routes'] > 0) {
+                $l['value'] = $plan['new_routes'];
+                $l['sub'] = $plan['new_reps'] ? "About {$plan['new_reps']} more DSRs at ~{$plan['typical_cap']} outlets each" : 'Beyond what current routes hold';
+            }
+        }
+        unset($l);
+
+        return response()->json($national + ['growth' => $plan['factor'], 'reps_goal' => $plan['reps_total'], 'new_routes' => $plan['new_routes'], 'new_reps' => $plan['new_reps'],
+            'typical_cap' => $plan['typical_cap'], 'route_stretch' => $plan['stretch'], 'rep_min' => $plan['floor'], 'rep_max' => $plan['ceiling'], 'scope' => \App\Services\Road::scoped($s, $national, $reps, $r->user())]);
     }
 
     public function show(Request $r): JsonResponse

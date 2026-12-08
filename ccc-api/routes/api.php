@@ -22,6 +22,8 @@ Route::middleware(['auth:sanctum', 'role'])->group(function () {
     Route::get('/my/customers/channel', [MyGtController::class, 'channelOutlets']);
     Route::get('/my/route', [MyGtController::class, 'route']);
     Route::get('/my/road', [MyGtController::class, 'road']);
+    Route::get('/my/lapsed', [MyGtController::class, 'lapsed']);
+    Route::post('/my/lapsed/{shop}', [MyGtController::class, 'checkOutlet']);
 });
 
 // Managers (not DSRs): the CCC dashboard. What they see is limited to their own area inside each action.
